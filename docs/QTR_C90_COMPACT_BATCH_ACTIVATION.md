@@ -66,3 +66,22 @@ throughout execution, independently checks row identities and records
 only a quality-blind candidate receipt. Do not automatically retry an
 interruption or overwrite partial artifacts; reconcile first. No automatic
 queue release or scientific admission. Existing Lean jobs remain protected.
+
+### CHAD custody continuity recovery
+
+Persist exact measured runtime/resource evidence and all 16 checked rows
+before final network custody readback. Fetch the exact current protected
+Solve commit, not a stale checkout. A descendant revision may be accepted
+only if protected queue configuration, registry, intake bindings, controller,
+projection, workflow, and QTR packet/return paths have no intervening change,
+and the live hold and issue history remain valid. Recheck the relevant
+runtime hashes and resource envelope before final custody. A complete
+runtime awaiting custody must not be recomputed. The same protected QTR
+runner revision supports explicit --reconcile to finish this check without
+execution. A changed or rewritten custody history remains a rejection.
+
+The legacy attempt for issue 1347 reached terminal checks and wrote
+16 rows and a successful GNU-time file, but failed before persisting the
+exact sampled minimum host availability. Preserve its original files and
+classify its recovered output separately; never fabricate a measured
+resource receipt or count it as a fully verified local runtime.
