@@ -36,8 +36,35 @@ def job_scope(j,n):
           and j.get("graph_sha256")==compact.batches.GRAPHS[j["algebra"]][1]
           and j.get("quality_exposed") is False and j.get("campaign_admission") is False,
           "local job outside exact authorized domain")
+def fetch_live(solve):
+    # Read the actual protected revision and fetch that object, not an old
+    # checkout or an unrelated ref. Bound movement during this readback.
+    for _ in range(3):
+        h=live(solve)
+        git(solve,"fetch","--no-tags","origin",h)
+        if live(solve)==h:
+            return h
+    raise ValueError("protected Solve main moved during three readbacks")
+
+CUSTODY_PATHS=(
+    ".gcl/worker_queue/CONFIG.json",".gcl/worker_queue/JOBS.json",
+    ".gcl/worker_queue/INTAKE_BINDINGS.json","ci/gcl_worker_queue.py",
+    "ci/gcl_worker_queue_contract.py","ci/gcl_worker_queue_projection.py",
+    ".github/workflows/gcl-worker-queue.yml",
+    "contributions/QTR-C90-SWARM-001","handoffs/QTR-C90-SWARM-001")
+
+def custody_continuity(solve,old,new):
+    # Refuse a rewritten main or any change to relevant protected material,
+    # including changes reverted before the final revision.
+    git(solve,"merge-base","--is-ancestor",old,new)
+    check(not git(solve,"log","--first-parent","--format=%H",
+                  old+".."+new,"--",*CUSTODY_PATHS).strip(),
+          "protected QTR custody material changed during computation")
+    check(not git(solve,"diff","--name-only",old,new,"--",*CUSTODY_PATHS).strip(),
+          "protected QTR custody material differs")
+
 def custody(solve,n):
-    h=live(solve)
+    h=fetch_live(solve)
     cfg=json.loads(show(solve,h,".gcl/worker_queue/CONFIG.json"));validate_hold(cfg)
     did=HOLD[str(n)]
     jobs=json.loads(show(solve,h,".gcl/worker_queue/JOBS.json"))["jobs"]
@@ -53,6 +80,7 @@ def custody(solve,n):
         or c["body"].startswith("GCL-CONTRIBUTION-RESULT/1")
         or c["body"].startswith("GCL-WORKER-RESERVATION/1") for c in comments),
         "claim/return history requires separate reconciliation")
+    check(live(solve)==h,"protected Solve main moved during issue readback")
     return h
 def disk_guard(work,need=0):
     mount=P("/mnt/gcl-lean-work")
@@ -132,9 +160,23 @@ def run(args):
         j,sel=check_inputs(solve,source,work,n)
         evaluator=work/"eval-compact"
         check(compact.digest(evaluator)==compact.BINARY_SHA and os.access(evaluator,os.X_OK),"evaluator drift")
-        graph=stage_graph(work,j,args.archives)
         prior=sorted((work/"receipts").glob(f"{n}-attempt-*"))
         check(not any((x/"local-candidate.json").exists() for x in prior),"already completed local candidate")
+        if args.reconcile:
+            check(len(prior)>0 and (prior[-1]/"local-runtime.json").is_file(),
+                  "no complete durable runtime to reconcile")
+            out=prior[-1]
+            b=json.loads((out/"binding.json").read_text())
+            check(b["record_type"]=="QTR_C90_CHAD_LOCAL_CANDIDATE_BINDING/1"
+                  and b["job"]==j and b["task_commit"]==TASK and b["qtr_head"]==qhead
+                  and b["evaluator_sha256"]==compact.BINARY_SHA and b["authority"]==AUTH,
+                  "runtime binding drift")
+            graph=stage_graph(work,j,args.archives)
+            finalize(solve,out,j,sel,qhead,b["solve_head"])
+            return
+        graph=stage_graph(work,j,args.archives)
+        check(not any((x/"local-runtime.json").exists() or (x/"rows.jsonl").exists()
+                      for x in prior),"completed runtime requires custody reconciliation, not replay")
         check(len(prior)<2,"local attempts exhausted")
         check(compact.available()>=compact.CAP+compact.RESERVE,"post-stage memory preflight")
         disk_guard(work)
@@ -162,20 +204,46 @@ def run(args):
         check(0<peak<=compact.CAP and (out/"stderr.txt").stat().st_size==0,"terminal guard or stderr")
         check(identity==[compact.file_identity(x) for x in (evaluator,graph,sel)],"staged artifact changed")
         compact.verify_rows(j,sel,partial)
-        compact.current_main(qhead);check(custody(solve,n)==sh,"custody changed during computation")
+        # Retain computed bytes and exact measured guards before network custody.
         os.replace(partial,out/"rows.jsonl")
-        receipt={"record_type":"QTR_C90_CHAD_LOCAL_CANDIDATE/1","binding_sha256":bs,
+        receipt={"record_type":"QTR_C90_CHAD_LOCAL_RUNTIME/1","binding_sha256":bs,
                  "issue":n,"dispatch_id":j["dispatch_id"],"selector_count":16,
                  "started_epoch":started,"finished_epoch":int(time.time()),"returncode":0,
                  "minimum_available_bytes":minimum,"preflight_available_bytes":pre,"peak_rss_bytes":peak,
                  "rows_sha256":compact.digest(out/"rows.jsonl"),"time_sha256":compact.digest(out/"time.txt"),
                  "stderr_sha256":compact.digest(out/"stderr.txt"),"execution_origin":"CHAD_LOCAL_OS_ONLY",
                  "independent_execution_attested":False,"campaign_admission":False,"quality_exposed":False}
-        compact.write(out/"local-candidate.json",receipt)
-        print("LOCAL_CANDIDATE_VERIFIED",n,16,compact.digest(out/"local-candidate.json"),flush=True)
+        compact.write(out/"local-runtime.json",receipt)
+        finalize(solve,out,j,sel,qhead,sh)
+
+def finalize(solve,out,j,sel,qhead,sh):
+    compact.current_main(qhead)
+    returned=custody(solve,j["issue"])
+    custody_continuity(solve,sh,returned)
+    receipt=json.loads((out/"local-runtime.json").read_text())
+    check(receipt["record_type"]=="QTR_C90_CHAD_LOCAL_RUNTIME/1"
+          and receipt["binding_sha256"]==compact.digest(out/"binding.json")
+          and receipt["rows_sha256"]==compact.digest(out/"rows.jsonl")
+          and receipt["time_sha256"]==compact.digest(out/"time.txt")
+          and receipt["stderr_sha256"]==compact.digest(out/"stderr.txt")
+          and receipt["issue"]==j["issue"] and receipt["selector_count"]==16
+          and receipt["returncode"]==0 and receipt["quality_exposed"] is False
+          and receipt["campaign_admission"] is False
+          and receipt["independent_execution_attested"] is False,
+          "persisted local runtime drift")
+    check(receipt["preflight_available_bytes"]>=compact.CAP+compact.RESERVE
+          and compact.RESERVE<=receipt["minimum_available_bytes"]<=receipt["preflight_available_bytes"]
+          and 0<compact.peak_from_time(out/"time.txt")<=receipt["peak_rss_bytes"]<=compact.CAP
+          and (out/"stderr.txt").stat().st_size==0,"persisted resource evidence drift")
+    compact.verify_rows(j,sel,out/"rows.jsonl")
+    receipt.update(record_type="QTR_C90_CHAD_LOCAL_CANDIDATE/1",
+                   solve_return_head=returned,runtime_sha256=compact.digest(out/"local-runtime.json"))
+    compact.write(out/"local-candidate.json",receipt)
+    print("LOCAL_CANDIDATE_VERIFIED",j["issue"],16,compact.digest(out/"local-candidate.json"),flush=True)
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for key in ("work","solve","source","archives"):p.add_argument("--"+key,type=P,required=True)
     p.add_argument("--issue",type=int,choices=sorted(ROSTER),required=True)
+    p.add_argument("--reconcile",action="store_true",help="finalize an existing durable runtime without recomputing")
     run(p.parse_args())
 if __name__=="__main__":main()
