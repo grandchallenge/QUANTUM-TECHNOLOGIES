@@ -129,7 +129,11 @@ class BatchTransportTests(unittest.TestCase):
 
 
     def test_remaining_campaign_index_exact_764_and_fail_closed(self):
+        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as td:
+            baseline=pathlib.Path(td)/"empty-index.json"
+            baseline.write_text(json.dumps({"record_type":"QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1","entries":[]}))
+            context=patch.object(mod,"CONTINUOUS_INDEX",baseline);context.start();self.addCleanup(context.stop)
             target=pathlib.Path(td)/"remaining.json"
             mod.campaign_plan(target,"db3d693e62e2427de78a966cf948801b4afe4760")
             obj=json.loads(target.read_text())

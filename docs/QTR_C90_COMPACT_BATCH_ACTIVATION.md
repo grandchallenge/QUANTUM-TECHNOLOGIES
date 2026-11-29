@@ -152,3 +152,42 @@ scoring or certification. Do not use this join as an external custody
 receipt. The completed class is eligible for ordinary bounded engineering
 admission review; a separate protected evidence admission is required to
 change the campaign index. No new classes or quality claims are authorized.
+
+### Continuous CHAD execution and live visibility
+
+Docket comment 7264237221 records Human Steward authorization for continuous
+CHAD SSD execution of the frozen C90 pending roster. This is an explicit C90
+exception to the default Colab-first routing, not a blanket change for other
+experiments. One nice-10 worker, exact qualified binary and graphs, 3 GiB RSS,
+8 GiB host reserve, 11 GiB launch preflight, existing SSD identity and physical
+disk reserves. Reuse existing local execution locks. Never overlap a live
+external claim or QTR provider session. Recheck the protected roster and
+actual custody per batch; stop on changed execution closure. Keep every
+attempt and complete runtime; at most two fresh local attempts per batch,
+no reset of exhausted historical attempts. Quarantine genuine class-local
+evidence failures and continue eligible classes. Pause via the private
+continuous/PAUSE file between batches, resume by removing it. Resource waits
+do not consume attempts. Retained five guarded batches (80 rows) are reused;
+three sealed pilot batches and the one telemetry-incomplete batch (64 rows)
+are reproduced with mandatory byte-digest agreement. No raw results leave
+private custody. First prioritize the three partial classes, then continue
+through the pending roster.
+
+Run scripts/qtr_c90_continuous.py from protected main with --evidence,
+--work, --solve. It emits quality-blind state into the existing private
+CONTROL journal and atomic SSD status.json, served on loopback-only
+http://127.0.0.1:8768/ (status.json endpoint). Heartbeats at 30 seconds
+during computation; dashboard fetches every five seconds and marks stale.
+Only provisional row counts, never row values. No write/control endpoint.
+The public console policy is unchanged. Stop/restart preserves durable
+checkpoints and the worker lock is inherited by the evaluator.
+
+Class completion is 347 ordered rows and all 22 receipts plus byte-identical
+frozen semantic replay. A separate read-only review and protected admission
+PR append hash-bound metadata to QTR-C90-CONTINUOUS-ADMISSIONS-001.json and
+evidence/c90-continuous-admissions/. The dynamic pending projection excludes
+only protected admissions. The supervisor may compute ahead by at most two
+complete unadmitted classes; it automatically resumes after protected
+admission readback. Use --verify-class ALGEBRA CLASS for a read-only replay
+of a completed class; no new computation. No independent execution attestation,
+scientific scoring, certification, or campaign promotion is implied.

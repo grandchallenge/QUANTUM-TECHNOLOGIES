@@ -154,6 +154,40 @@ PREVIOUS_ADMITTED = {
     ("sum_product_bsc_p_0_1", 0): "170d2bd56ed19120ad4a58e9ae27cbcf671c2c1abdf013412c4a78c87737631c",
     ("min_plus_hamming", 0): "d186b8392bbfb6aedf03ddb9cc1474486c7b4a4090da739a7e6f6e2c3b0250cc",
 }
+CONTINUOUS_INDEX = ADMISSION_FILE.parent / "QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
+def continuous_admissions(index, done):
+    """Read only protected, explicitly admitted, hash-bound class receipts."""
+    import re
+    obj=json.loads(index.read_text())
+    assert obj["record_type"]=="QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
+    assert set(obj)=={"record_type","entries"}
+    result=dict(done)
+    for row in obj["entries"]:
+        a,k=row["algebra"],row["logical_class"]
+        assert a in GRAPHS and type(k) is int and 0<=k<256 and (a,k) not in result
+        name=f"QTR-C90-CONTINUOUS-{a}-CLASS{k:03d}-ADMISSION.json"
+        assert row["file"]==name and re.fullmatch(r"[0-9a-f]{64}",row["sha256"])
+        path=index.parent/"c90-continuous-admissions"/name
+        assert path.is_file() and not path.is_symlink() and h(path)==row["sha256"]
+        e=json.loads(path.read_text())
+        assert e["record_type"]=="QTR_C90_CONTINUOUS_ENGINEERING_ADMISSION/1"
+        assert e["algebra"]==a and e["logical_class"]==k and e["source_head"]==HEAD and e["activation_head"]==ACTIVATION
+        assert e["selectors"]==347 and e["verified_batches"]==22 and e["native_graph_sha256"]==GRAPHS[a][1]
+        assert e["evaluator_sha256"]=="e9c63b0d329e165cf96a1de37ee324f52ed35a95201dae347c4c6a4a3f35384c"
+        assert e["semantic_validation_status"]=="C90_ACTIVATED_SELECTOR_SHARD_EVALUATED"
+        assert e["review"]=="NON_AUTHORING_READ_ONLY_ADVERSARY_AND_REFEREE_PASS"
+        assert e["claim_limit"]=="BOUNDED_ENGINEERING_ADMISSION_ONLY"
+        assert all(e[x] is False for x in ("quality_exposed","certification","independent_execution_attested","independent_scoring_performed","campaign_admission"))
+        assert [b["batch"] for b in e["batch_evidence"]]==list(range(22))
+        for i,b in enumerate(e["batch_evidence"]):
+            assert b["count"]==min(16,347-16*i) and b["provenance"]=="CHAD_LOCAL_OS_ONLY"
+            assert all(re.fullmatch(r"[0-9a-f]{64}",b[x]) for x in ("rows_sha256","selectors_sha256","receipt_sha256"))
+        assert re.fullmatch(r"[0-9a-f]{64}",e["rows_sha256"])
+        assert re.fullmatch(r"[0-9a-f]{64}",e["semantic_receipt_sha256"])
+        assert re.fullmatch(r"[0-9a-f]{64}",e["completion_candidate_sha256"])
+        result[(a,k)]=e["rows_sha256"]
+    return result
+
 def campaign_plan(output, protected_head):
     import re
     assert re.fullmatch(r"[0-9a-f]{40}", protected_head)
@@ -181,6 +215,7 @@ def campaign_plan(output, protected_head):
     assert all(e[k] is False for k in ("quality_exposed","certification","independent_execution_attested","independent_scoring_performed"))
     done[("sum_product_bsc_p_0_1",1)]=e["rows_sha256"]
     assert len(done)==4
+    done=continuous_admissions(CONTINUOUS_INDEX,done)
     remaining=[]
     order=("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming")
     for algebra in order:
@@ -196,8 +231,8 @@ def campaign_plan(output, protected_head):
                 "status":"NOT_ADMITTED__EXECUTION_UNVERIFIED",
                 "quality_exposed":False
             })
-    assert len(remaining)==764
-    assert len({x['work_unit_id'] for x in remaining})==764
+    assert len(remaining)==768-len(done)
+    assert len({x['work_unit_id'] for x in remaining})==len(remaining)
     result={
         "record_type":"QTR_C90_REMAINING_NATIVE_BATCH_WORK_INDEX/1",
         "governing_issue":"grandchallenge/QUANTUM-TECHNOLOGIES#114",
@@ -211,19 +246,20 @@ def campaign_plan(output, protected_head):
           {"work_unit_id":f"{alg}/class-{cls:03d}","rows_sha256":digest}
           for (alg,cls),digest in sorted(done.items())
         ],
-        "admitted":4,"remaining":len(remaining),"total":768,
-        "total_remaining_selectors":764*347,
-        "total_remaining_batches":764*22,
+        "admitted":len(done),"remaining":len(remaining),"total":768,
+        "total_remaining_selectors":len(remaining)*347,
+        "total_remaining_batches":len(remaining)*22,
         "max_batch_size":16,"frozen_final_semantic_validation_required":True,
         "provider_lease_established":False,"remote_execution_launched":False,
         "independent_scoring_performed":False,"quality_exposed":False,
         "scientific_promotion_authorized":False,
-        "execution_location_policy":"COLAB_HIGH_RAM_CPU_FIRST__GOVERNED_PROVIDER_FALLBACK",
+        "execution_location_policy":"C90_CHAD_CONTINUOUS_EXCEPTION__OTHER_QTR_COLAB_FIRST",
+        "continuous_authority":"grandchallenge/QUANTUM-TECHNOLOGIES#114 comment 7264237221",
         "work_units":remaining
     }
     assert not output.exists(), "refuse overwrite or silent replacement"
     commit(output,(json.dumps(result,sort_keys=True,indent=2)+"\n").encode())
-    print('C90_REMAINING_BATCH_WORK_INDEX_VERIFIED',len(remaining),'units',764*22,'batches',764*347,'selectors')
+    print('C90_REMAINING_BATCH_WORK_INDEX_VERIFIED',len(remaining),'units',len(remaining)*22,'batches',len(remaining)*347,'selectors')
 
 
 if __name__=='__main__':
