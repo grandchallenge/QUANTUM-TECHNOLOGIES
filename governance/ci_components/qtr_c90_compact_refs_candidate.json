@@ -17,7 +17,9 @@
       "tests/test_qtr_c90_local_candidate.py",
       "scripts/qtr_c90_candidate_inventory.py",
       "tests/test_qtr_c90_candidate_inventory.py",
-      "evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json"
+      "evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json",
+      "scripts/qtr_c90_class001_residual.py",
+      "tests/test_qtr_c90_class001_residual.py"
     ],
     "prefixes": [],
     "test_prefixes": []
