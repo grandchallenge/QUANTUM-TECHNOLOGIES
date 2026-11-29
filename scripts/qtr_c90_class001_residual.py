@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded local continuation of sum-product class 001; never batch 008."""
+"""Bounded local continuation of sum-product class 001; separate explicit batch 008 recovery."""
 import argparse, fcntl, json, os, pathlib, subprocess as sp, time
 from contextlib import ExitStack
 import qtr_c90_local_candidate as local
@@ -49,7 +49,14 @@ def inputs(d,w):
     return folder,evaluator,graph
 def verify(out,j,sel):
     b=c.read(out/"binding.json");r=c.read(out/"runtime.json")
-    check(b["job"]==j and r["binding_sha256"]==c.digest(out/"binding.json"),"runtime binding drift")
+    check(b["job"]==j and r["binding_sha256"]==c.digest(out/"binding.json")
+          and r["batch"]==j["batch"] and r["count"]==j["count"]
+          and r["execution_origin"]==b["execution_origin"]=="CHAD_LOCAL_OS_ONLY"
+          and type(r["started_epoch"]) is int and type(r["finished_epoch"]) is int
+          and 0<=r["finished_epoch"]-r["started_epoch"]<=1205
+          and b["source_head"]==c.batches.HEAD and b["activation_head"]==c.batches.ACTIVATION
+          and b["campaign_admission"] is False and b["quality_exposed"] is False,
+          "runtime binding drift")
     for f,k in (("rows.jsonl","rows_sha256"),("time.txt","time_sha256"),("stderr.txt","stderr_sha256")):
         check(c.digest(out/f)==r[k],"runtime artifact drift")
     check(r["returncode"]==0 and r["record_type"]=="QTR_C90_CLASS001_LOCAL_RUNTIME/1"
@@ -73,7 +80,43 @@ def finalize(out,j,sel,qhead,sh):
         check(all(prior[k]==v for k,v in result.items() if k!="solve_return_head"),"existing candidate drift")
     else:c.write(target,result)
     print("RESIDUAL_BATCH_VERIFIED",j["batch"],j["count"],c.digest(target),flush=True)
-def run(d,w,solve):
+RECOVERY_AUTHORITY="grandchallenge/QUANTUM-TECHNOLOGIES#114 comment 7262723443"
+RECOVERY_BINDING_SHA="83c748512469f5f5bc72e6ef15e026589ef49ccc0a320183e7d0efe350cbf318"
+RECOVERY_LEASE_SHA="1979c9f4d1d082c7d3b18f0f18944ab61a1ecda69f7978bcbd776c851ffec7e3"
+PRIOR_RESIDUAL_HEAD="eda1a026af312714f7e04e53a22569e635e1b51d"
+
+def recovery_scope(d,w):
+    check(c.digest(d/"batch-008/binding.json")==RECOVERY_BINDING_SHA and
+          c.digest(d/"batch-008/lease.json")==RECOVERY_LEASE_SHA,"prior attempt binding drift")
+    check(c.read(d/"batch-008/lease.json")["attempt"]==2,"prior attempt must remain 2")
+    check(not (d/"class-001/batch-008.verified.json").exists(),"prior provider return already exists")
+    path=c.ROOT/"evidence/QTR-C90-CLASS001-RESIDUAL-CLOSEOUT-001.json"
+    check(c.digest(path)=="9c0246de7f6d327e81d5ca9e58016c214a583f3a9474dc7906daebfc44d8abf3","protected closeout digest")
+    closeout=c.read(path)
+    check(closeout["execution_head"]==PRIOR_RESIDUAL_HEAD and
+          closeout["remaining_batch"]==8 and closeout["retained_selectors"]==331 and
+          closeout["campaign_admission"] is False and closeout["quality_exposed"] is False,"closeout scope")
+    check([r["batch"] for r in closeout["batch_evidence"]]==list(BATCHES),"closeout roster")
+    folder=d/"class-001"; manifest=c.read(folder/"manifest.json")
+    for row in closeout["batch_evidence"]:
+        i=row["batch"]; e=manifest["entries"][i]
+        out=w/"class001-residual"/f"batch-{i:03d}-attempt-1"
+        j=dict(algebra=A,logical_class=1,batch=i,count=scope(i),selectors_sha256=e["selector_sha256"])
+        r=verify(out,j,folder/e["selector_file"])
+        b=c.read(out/"binding.json")
+        candidate=c.read(out/"candidate.json")
+        check(c.digest(out/"candidate.json")==row["receipt_sha256"] and
+              row["rows_sha256"]==r["rows_sha256"]==candidate["rows_sha256"] and
+              row["count"]==r["count"]==j["count"] and
+              b["qtr_head"]==PRIOR_RESIDUAL_HEAD and b["attempt"]==1 and
+              b["evaluator_sha256"]==c.BINARY_SHA and b["graph_sha256"]==c.batches.GRAPHS[A][1] and
+              b["plan_sha256"]==PLAN_SHA,"prior residual custody drift")
+        check(candidate["runtime_sha256"]==c.digest(out/"runtime.json") and
+              candidate["record_type"]=="QTR_C90_CLASS001_LOCAL_CANDIDATE/1" and
+              all(candidate[k]==v for k,v in r.items() if k!="record_type"),"prior candidate binding")
+    return closeout
+
+def run(d,w,solve,recover008=False):
     local.disk_guard(w);qhead=c.githead(c.ROOT);c.current_main(qhead);c.profile()
     check(not local.git(c.ROOT,"status","--porcelain","--untracked-files=no").strip(),"modified runner")
     with ExitStack() as stack:
@@ -82,15 +125,23 @@ def run(d,w,solve):
             f=stack.enter_context(os.fdopen(fd,"r+"));fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         folder,evaluator,graph=inputs(d,w)
         root=w/"class001-residual";root.mkdir(mode=0o700,exist_ok=True)
-        for i in BATCHES:
+        if recover008:
+            recovery_scope(d,w)
+        for i in ((8,) if recover008 else BATCHES):
             sh=custody(d,solve,qhead)
             sel=folder/f"batch-{i:03d}.selectors.txt"
             e=c.read(folder/"manifest.json")["entries"][i]
             check(c.digest(sel)==e["selector_sha256"],"frozen selector drift")
-            j=dict(algebra=A,logical_class=1,batch=i,count=scope(i),selectors_sha256=e["selector_sha256"])
-            out=root/f"batch-{i:03d}-attempt-1"
+            j=dict(algebra=A,logical_class=1,batch=i,count=16 if recover008 else scope(i),selectors_sha256=e["selector_sha256"])
+            attempt=3 if recover008 else 1
+            out=root/f"batch-{i:03d}-attempt-{attempt}"
             if out.exists():
                 check((out/"runtime.json").is_file(),"incomplete attempt requires explicit reconciliation")
+                if recover008:
+                    b=c.read(out/"binding.json")
+                    check(b["attempt"]==3 and b["recovery_authority"]==RECOVERY_AUTHORITY and
+                          b["prior_external_attempts"]==2 and b["prior_external_binding_sha256"]==RECOVERY_BINDING_SHA
+                          and b["prior_external_lease_sha256"]==RECOVERY_LEASE_SHA,"exceptional attempt binding drift")
                 finalize(out,j,sel,qhead,sh)
                 continue
             local.disk_guard(w)
@@ -100,7 +151,11 @@ def run(d,w,solve):
             binding=dict(record_type="QTR_C90_CLASS001_LOCAL_BINDING/1",qtr_head=qhead,solve_head=sh,
                 source_head=c.batches.HEAD,activation_head=c.batches.ACTIVATION,job=j,
                 evaluator_sha256=c.BINARY_SHA,graph_sha256=c.batches.GRAPHS[A][1],plan_sha256=PLAN_SHA,
-                attempt=1,execution_origin="CHAD_LOCAL_OS_ONLY",campaign_admission=False,quality_exposed=False)
+                attempt=attempt,execution_origin="CHAD_LOCAL_OS_ONLY",campaign_admission=False,quality_exposed=False)
+            if recover008:
+                binding.update(recovery_authority=RECOVERY_AUTHORITY,prior_external_attempts=2,
+                               prior_external_binding_sha256=RECOVERY_BINDING_SHA,
+                               prior_external_lease_sha256=RECOVERY_LEASE_SHA)
             c.write(out/"binding.json",binding)
             bs=c.digest(out/"binding.json");start=int(time.time())
             print("RESIDUAL_BATCH_START",i,flush=True)
@@ -124,8 +179,9 @@ def run(d,w,solve):
             c.write(out/"runtime.json",r)
             returned=custody(d,solve,qhead)
             finalize(out,j,sel,qhead,returned)
-        print("RESIDUAL_203_SELECTORS_COMPLETE__008_EXCLUDED",flush=True)
+        print("RECOVERY_008_16_SELECTORS_COMPLETE" if recover008 else "RESIDUAL_203_SELECTORS_COMPLETE__008_EXCLUDED",flush=True)
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
-    a=p.parse_args();run(a.evidence,a.work,a.solve)
+    p.add_argument("--recover-008",action="store_true")
+    a=p.parse_args();run(a.evidence,a.work,a.solve,a.recover_008)

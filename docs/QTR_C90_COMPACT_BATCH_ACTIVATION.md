@@ -130,3 +130,25 @@ receipts, independent attestation, scoring, or scientific admission.
 The 16-selector gap at batch 008 remains subject to explicit retry
 authority; full-class join requires a validated mixed-provenance custody
 route and all 347 frozen rows.
+
+### Explicit batch 008 recovery and complete-class validation
+
+The Human Steward's continuation after 331/347 retained rows is recorded
+in docket comment 7262723443. Permit exactly one additional local attempt,
+numbered 3, for sum-product class 001 batch 008 only. The previous two
+external attempts and their terminal records remain immutable. The ordinary
+external attempt ceiling and all other batch scopes remain unchanged.
+Use the protected residual runner with --recover-008 after validating the
+13 residual candidate receipts and the eight prior provider receipts.
+Retain the old binding and lease digests in the new local binding. No
+automatic fourth attempt or fabricated provider readback.
+
+After the 16 new rows pass the existing guards, use the protected
+qtr_c90_class001_join.py to verify the homogeneous evaluator/graph, all 22
+batch identities, exact frozen 347 selectors and original semantic
+validator. The result records 128 prior provider-custody rows and 219
+CHAD-local rows separately, with no independent execution attestation,
+scoring or certification. Do not use this join as an external custody
+receipt. The completed class is eligible for ordinary bounded engineering
+admission review; a separate protected evidence admission is required to
+change the campaign index. No new classes or quality claims are authorized.

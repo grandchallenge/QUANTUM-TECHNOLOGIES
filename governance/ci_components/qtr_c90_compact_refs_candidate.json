@@ -19,7 +19,9 @@
       "tests/test_qtr_c90_candidate_inventory.py",
       "evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json",
       "scripts/qtr_c90_class001_residual.py",
-      "tests/test_qtr_c90_class001_residual.py"
+      "tests/test_qtr_c90_class001_residual.py",
+      "scripts/qtr_c90_class001_join.py",
+      "evidence/QTR-C90-CLASS001-RESIDUAL-CLOSEOUT-001.json"
     ],
     "prefixes": [],
     "test_prefixes": []
