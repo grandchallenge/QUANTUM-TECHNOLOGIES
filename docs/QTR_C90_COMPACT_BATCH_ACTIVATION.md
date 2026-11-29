@@ -85,3 +85,26 @@ The legacy attempt for issue 1347 reached terminal checks and wrote
 exact sampled minimum host availability. Preserve its original files and
 classify its recovered output separately; never fabricate a measured
 resource receipt or count it as a fully verified local runtime.
+
+### Retained-batch inventory after the six-batch CHAD run
+
+The quality-blind snapshot `evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json`
+reconciles 17 nonoverlapping retained batches (272 selectors), including
+128 prior guarded provider-custody rows, 80 guarded CHAD candidate rows,
+16 CHAD recovered rows with incomplete resource telemetry, and 48 sealed
+worker candidate rows without independent execution attestation. One
+16-row soft-tropical candidate matches the protected original-evaluator
+reference digest. The inventory reruns frozen selector/row identity checks
+and the frozen min-plus representative/canonical functional predicates.
+It contains only metadata and digests; private row values remain in custody.
+The inventory script is a bounded snapshot verifier, not a campaign runner,
+an external lease, a join/admission route, or a scoring implementation.
+
+Sum-product class 001 is the nearest complete class: eight existing
+verified batches, 128/347 selectors; batches 008–021 contain the missing
+219. Batch 008's second external attempt terminated without a verified
+return. Do not silently reset its attempt budget. The other three partial
+classes each have 48 retained rows, including candidates of differing
+provenance, and 299 uncomputed/without retained output. Full class admission
+still requires the existing exact 347-row semantic and custody review.
+The six-batch CHAD exception does not itself authorize a larger local run.
