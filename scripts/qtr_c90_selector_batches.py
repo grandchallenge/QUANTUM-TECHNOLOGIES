@@ -170,7 +170,17 @@ def campaign_plan(output, protected_head):
     assert admitted['independent_scoring_performed'] is False
     assert admitted['matched_comparison_performed'] is False
     done={**PREVIOUS_ADMITTED, ("soft_tropical_base_2",0):admitted['rows_sha256']}
-    assert len(done)==3
+    extra=ADMISSION_FILE.parent / "QTR-C90-CLASS001-ADMISSION-001.json"
+    assert h(extra)=="68b3a28f1e883c9aa4417c2e80e033985899a7379ba38754e3d426f70790d780"
+    e=json.loads(extra.read_text())
+    assert e["record_type"]=="QTR_C90_CLASS001_ENGINEERING_ADMISSION/1"
+    assert e["source_head"]==HEAD and e["activation_head"]==ACTIVATION
+    assert e["selectors"]==347 and e["verified_batches"]==22
+    assert e["provider_rows"]==128 and e["local_rows"]==219
+    assert e["engineering_shards_prior"]==3 and e["engineering_shards_after_admission"]==4
+    assert all(e[k] is False for k in ("quality_exposed","certification","independent_execution_attested","independent_scoring_performed"))
+    done[("sum_product_bsc_p_0_1",1)]=e["rows_sha256"]
+    assert len(done)==4
     remaining=[]
     order=("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming")
     for algebra in order:
@@ -186,8 +196,8 @@ def campaign_plan(output, protected_head):
                 "status":"NOT_ADMITTED__EXECUTION_UNVERIFIED",
                 "quality_exposed":False
             })
-    assert len(remaining)==765
-    assert len({x['work_unit_id'] for x in remaining})==765
+    assert len(remaining)==764
+    assert len({x['work_unit_id'] for x in remaining})==764
     result={
         "record_type":"QTR_C90_REMAINING_NATIVE_BATCH_WORK_INDEX/1",
         "governing_issue":"grandchallenge/QUANTUM-TECHNOLOGIES#114",
@@ -196,13 +206,14 @@ def campaign_plan(output, protected_head):
         "frozen_scientific_head":HEAD,"activation_head":ACTIVATION,
         "admission_evidence_relative_path":"evidence/QTR-C90-SOFT-CLASS0-ADMISSION-001.json",
         "admission_evidence_sha256":ADMISSION_FILE_SHA256,
+        "class001_admission_evidence_sha256":h(extra),
         "previous_admissions":[
           {"work_unit_id":f"{alg}/class-{cls:03d}","rows_sha256":digest}
           for (alg,cls),digest in sorted(done.items())
         ],
-        "admitted":3,"remaining":len(remaining),"total":768,
-        "total_remaining_selectors":765*347,
-        "total_remaining_batches":765*22,
+        "admitted":4,"remaining":len(remaining),"total":768,
+        "total_remaining_selectors":764*347,
+        "total_remaining_batches":764*22,
         "max_batch_size":16,"frozen_final_semantic_validation_required":True,
         "provider_lease_established":False,"remote_execution_launched":False,
         "independent_scoring_performed":False,"quality_exposed":False,
@@ -212,7 +223,7 @@ def campaign_plan(output, protected_head):
     }
     assert not output.exists(), "refuse overwrite or silent replacement"
     commit(output,(json.dumps(result,sort_keys=True,indent=2)+"\n").encode())
-    print('C90_REMAINING_BATCH_WORK_INDEX_VERIFIED',len(remaining),'units',765*22,'batches',765*347,'selectors')
+    print('C90_REMAINING_BATCH_WORK_INDEX_VERIFIED',len(remaining),'units',764*22,'batches',764*347,'selectors')
 
 
 if __name__=='__main__':

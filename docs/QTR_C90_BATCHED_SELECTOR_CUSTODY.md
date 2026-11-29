@@ -112,11 +112,11 @@ partial or ambiguous batch without forensic examination. The fallback is
 the prior original full-347 evaluator invocation; remove the batching
 transport without changing any scientific input, frozen checksum or outcome.
 
-## Remaining-domain projection after class-0 admission
+## Remaining-domain projection after class001 admission
 
 Protected PR #139 admits class-0 original-native engineering shards for all
-three algebras: 3 of 768 units. The existing batch transport now provides
-a deterministic projection of the other 765 units, not a second queue,
+three algebras. With the bounded mixed-provenance class001 admission, 4 of 768 units are admitted. The existing batch transport provides
+a deterministic projection of the other 764 units, not a second queue,
 provider lease, scientific authority or scheduling daemon.
 
 In a protected-main transport checkout, after reconciling current GitHub
@@ -126,10 +126,10 @@ WORK/remaining-c90-batches.json and --protected-head bound to the exact
 current transport checkout HEAD. Keep the frozen scientific checkout separate.
 
 The immutable projection checks the SHA256 of protected class-0 admission
-evidence and binds all three prior class-0 row identities. It enumerates
-765 pending work-unit IDs and their algebra, logical class, frozen graph,
+evidence and class001 admission evidence, binding all four row identities. It enumerates
+764 pending work-unit IDs and their algebra, logical class, frozen graph,
 347-selector cardinality and 22-batch transport shape. Total pending
-computational work: 265,455 selectors across 16,830 batches.
+computational work: 265,108 selectors across 16,808 batches.
 This derived index contains no outcome values and does not authorize execution,
 scoring, matched comparison, certification or scientific promotion.
 
