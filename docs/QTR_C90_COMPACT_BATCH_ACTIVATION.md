@@ -108,3 +108,25 @@ classes each have 48 retained rows, including candidates of differing
 provenance, and 299 uncomputed/without retained output. Full class admission
 still requires the existing exact 347-row semantic and custody review.
 The six-batch CHAD exception does not itself authorize a larger local run.
+
+### Bounded continuation of the nearest partial class
+
+Following the Human Steward's continuation direction after the 272-row
+inventory (docket comment 7253581083), stage only sum-product class 001
+batches 009–021 (203 selectors) as a CHAD local candidate continuation.
+This is a specific operational extension, not general CHAD bulk routing.
+Do not dispatch the same class externally while this continuation is
+active. No prior provider attempt is reset; batch 008 is expressly
+excluded because its second attempt terminated without a verified return.
+Preserve all eight accepted provider batches. The residual runner uses
+the existing graph, qualified binary, frozen full selector plan and
+8 GiB reserve / 3 GiB ceiling, one worker at reduced CPU priority. One
+local attempt per fresh residual batch, with preserved runtime before
+custody checks; never overwrite an incomplete attempt or rerun a complete
+runtime. Reuse the existing controller and worker locks, check the
+protected Solve registry and prior provider's absence, and retain all
+private raw rows. These local records are not external-provider custody
+receipts, independent attestation, scoring, or scientific admission.
+The 16-selector gap at batch 008 remains subject to explicit retry
+authority; full-class join requires a validated mixed-provenance custody
+route and all 347 frozen rows.
