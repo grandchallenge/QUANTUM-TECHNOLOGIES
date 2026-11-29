@@ -21,7 +21,10 @@
       "scripts/qtr_c90_class001_residual.py",
       "tests/test_qtr_c90_class001_residual.py",
       "scripts/qtr_c90_class001_join.py",
-      "evidence/QTR-C90-CLASS001-RESIDUAL-CLOSEOUT-001.json"
+      "evidence/QTR-C90-CLASS001-RESIDUAL-CLOSEOUT-001.json",
+      "scripts/qtr_c90_continuous.py",
+      "scripts/qtr_c90_live_dashboard.py",
+      "tests/test_qtr_c90_continuous.py"
     ],
     "prefixes": [],
     "test_prefixes": []

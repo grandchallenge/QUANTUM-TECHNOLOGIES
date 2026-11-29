@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""CHAD rolling C90 executor. Durable local evidence; protected admission separately."""
+import argparse, fcntl, json, os, pathlib, re, shutil, signal, subprocess as sp, time, uuid
+from contextlib import ExitStack
+from datetime import datetime,timezone
+import qtr_c90_local_candidate as local
+c=local.compact;b=c.batches;P=pathlib.Path
+AUTH="grandchallenge/QUANTUM-TECHNOLOGIES#114 comment 7264237221"
+PARTIAL={
+ ("soft_tropical_base_2",1):(1329,1349,1350),
+ ("min_plus_hamming",1):(1330,1351,1352),
+ ("sum_product_bsc_p_0_1",2):(1328,1347,1348)}
+REUSE={1348:("sum_product_bsc_p_0_1",2,2),1349:("soft_tropical_base_2",1,1),
+       1350:("soft_tropical_base_2",1,2),1351:("min_plus_hamming",1,1),1352:("min_plus_hamming",1,2)}
+PREFIX={"sum_product_bsc_p_0_1":"SP","soft_tropical_base_2":"ST","min_plus_hamming":"MP"}
+BACKLOG=2
+def check(ok,msg):c.check(ok,msg)
+def atomic(p,j):
+    tmp=p.with_name(p.name+".tmp")
+    with tmp.open("w") as f:json.dump(j,f,sort_keys=True);f.flush();os.fsync(f.fileno())
+    os.replace(tmp,p)
+def utc():return datetime.now(timezone.utc).isoformat()
+def key(a,k):return f"{a}/class-{k:03d}"
+def priority(index,completed,blocked):
+    candidates=[(j["algebra"],j["logical_class"]) for j in index["work_units"]
+                if j["work_unit_id"] not in completed and j["work_unit_id"] not in blocked]
+    return sorted(candidates,key=lambda z:(list(PARTIAL).index(z) if z in PARTIAL else 3,
+                                         list(PREFIX).index(z[0]),z[1]))
+def exact_scope(j,a,k,i,sel):
+    check(j==dict(algebra=a,logical_class=k,batch=i,count=min(16,347-16*i),selectors_sha256=c.digest(sel)),
+          "job scope drift")
+def receipt_check(out,j,sel):
+    binding=c.read(out/"binding.json");r=c.read(out/"runtime.json")
+    check(binding["job"]==j and binding["authority"]==AUTH and
+          binding["source_head"]==b.HEAD and binding["activation_head"]==b.ACTIVATION and
+          binding["evaluator_sha256"]==c.BINARY_SHA and binding["graph_sha256"]==b.GRAPHS[j["algebra"]][1] and
+          binding["attempt"] in (1,2) and binding["execution_origin"]=="CHAD_LOCAL_OS_ONLY","runtime binding")
+    check(r["binding_sha256"]==c.digest(out/"binding.json") and r["count"]==j["count"] and
+          r["record_type"]=="QTR_C90_CONTINUOUS_RUNTIME/1" and r["returncode"]==0 and
+          r["execution_origin"]=="CHAD_LOCAL_OS_ONLY" and r["independent_execution_attested"] is False and
+          r["quality_exposed"] is False and r["campaign_admission"] is False,"runtime schema")
+    check(0<=r["finished_epoch"]-r["started_epoch"]<=1205 and
+          r["preflight_available_bytes"]>=c.CAP+c.RESERVE and
+          c.RESERVE<=r["minimum_available_bytes"]<=r["preflight_available_bytes"] and
+          0<c.peak_from_time(out/"time.txt")<=r["peak_rss_bytes"]<=c.CAP and
+          (out/"stderr.txt").stat().st_size==0,"runtime guards")
+    for f,k in (("rows.jsonl","rows_sha256"),("time.txt","time_sha256"),("stderr.txt","stderr_sha256")):
+        check(c.digest(out/f)==r[k],"runtime artifact digest")
+    c.verify_rows(j,sel,out/"rows.jsonl")
+    return r
+
+class Supervisor:
+    def __init__(self,d,w,solve):
+        self.d=d;self.w=w;self.solve=solve;self.source=d/"frozen";self.root=w/"continuous"
+        self.root.mkdir(mode=0o700,exist_ok=True)
+        self.head=c.githead(c.ROOT);self.index=None;self.remote=None
+        self.runid=uuid.uuid4().hex
+        self.status={"record_type":"QTR_C90_LIVE_STATUS/1","run_id":self.runid,
+                     "phase":"STARTING","class_id":None,"batch":None,"class_verified":0,
+                     "batch_provisional":0,"workers":0,"admitted":4,"awaiting_admission":0,
+                     "blocked_classes":0,"verified_new_rows":0,"runtime_seconds":0,
+                     "quality_exposed":False,"independent_execution_attested":False}
+        try:
+            from gcl_commander.console_live import publish_event,STATE
+            self.publisher=lambda msg:publish_event(STATE,"notice",self.runid,msg)
+        except ImportError:self.publisher=None
+    def emit(self,phase,**fields):
+        check((P("/mnt/gcl-lean-work")/"volume-id").read_text().strip()==local.VOLUME,"SSD identity lost")
+        self.status.update(phase=phase,updated_utc=utc(),**fields)
+        self.status.update(available_bytes=c.available(),workspace_free_bytes=shutil.disk_usage(self.w).free,
+                           physical_free_bytes=shutil.disk_usage("/mnt/c").free,
+                           worker_cap_bytes=c.CAP,host_reserve_bytes=c.RESERVE)
+        atomic(self.root/"status.json",self.status)
+        msg="QTR "+json.dumps({k:v for k,v in self.status.items() if k not in ("record_type","run_id")},sort_keys=True)
+        print(msg,flush=True)
+        if self.publisher:
+            try:self.publisher(msg)
+            except (OSError,ValueError):pass
+    def refresh(self):
+        # Only subsequent protected admission metadata may change. A changed
+        # execution closure requires a fresh protected deployment.
+        h=local.live(c.ROOT)
+        if h==self.remote:return
+        h=local.fetch_live(c.ROOT)
+        local.git(c.ROOT,"merge-base","--is-ancestor",self.head,h)
+        paths=("AGENTS.md","scripts","reference","execution","governance","docs/QTR_C90_COMPACT_BATCH_ACTIVATION.md",
+               "evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json","evidence/QTR-C90-CLASS001-ADMISSION-001.json",
+               "evidence/QTR-C90-SOFT-CLASS0-ADMISSION-001.json","evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
+        check(not local.git(c.ROOT,"log","--first-parent","--format=%H",self.head+".."+h,"--",*paths).strip()
+              and not local.git(c.ROOT,"diff","--name-only",self.head,h,"--",*paths).strip(),"protected execution closure changed")
+        if h==self.remote:return
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=self.root) as td:
+            t=P(td);p=t/"QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
+            p.write_bytes(local.show(c.ROOT,h,"evidence/"+p.name))
+            for row in c.read(p)["entries"]:
+                a,k=row["algebra"],row["logical_class"]
+                check(a in b.GRAPHS and type(k) is int and 0<=k<256,"admission index scope")
+                name=f"QTR-C90-CONTINUOUS-{a}-CLASS{k:03d}-ADMISSION.json"
+                check(row["file"]==name,"admission path")
+                dest=t/"c90-continuous-admissions";dest.mkdir(exist_ok=True)
+                (dest/name).write_bytes(local.show(c.ROOT,h,"evidence/c90-continuous-admissions/"+name))
+            orig=b.CONTINUOUS_INDEX;b.CONTINUOUS_INDEX=p
+            try:
+                out=t/"pending.json";b.campaign_plan(out,h);self.index=c.read(out)
+            finally:b.CONTINUOUS_INDEX=orig
+        self.remote=h;self.status["admitted"]=self.index["admitted"]
+        self.status["protected_head"]=h
+    def census(self,a,k):
+        sh=local.fetch_live(self.solve)
+        jobs=json.loads(local.show(self.solve,sh,".gcl/worker_queue/JOBS.json"))["jobs"]
+        prefix=f"QTR-C90-{PREFIX[a]}-C{k:03d}-"
+        found=[j for j in jobs if j["dispatch_id"].startswith(prefix)]
+        expected=PARTIAL.get((a,k))
+        if expected:
+            check({j["issue_number"] for j in found}==set(expected),"external queue overlap")
+            local.validate_hold(json.loads(local.show(self.solve,sh,".gcl/worker_queue/CONFIG.json")))
+            for n in expected:
+                issue=local.api(f"repos/grandchallenge/MATHSOLVE/issues/{n}")
+                labels={x["name"] for x in issue["labels"]}
+                check("gcl-state:reserved" not in labels and "gcl-state:available" not in labels,"external claim active")
+                if n==expected[0]:check("gcl-state:returned" in labels or issue["state"]=="closed","pilot return unconfirmed")
+                else:
+                    check(issue["state"]=="open" and "gcl-state:returned" not in labels,"local hold changed")
+                    comments=local.api(f"repos/grandchallenge/MATHSOLVE/issues/{n}/comments?per_page=100")
+                    check(len(comments)<100 and not any(x["body"].strip()=="/claim" or x["body"].startswith(("GCL-WORKER-RESERVATION/1","GCL-CONTRIBUTION-RESULT/1")) for x in comments),"local hold has claim history")
+        else:check(not found,"external queue overlap")
+        check(local.live(self.solve)==sh,"Solve moved during census")
+        return sh
+    def resource_wait(self):
+        while True:
+            try:
+                local.disk_guard(self.w)
+                check(c.available()>=c.CAP+c.RESERVE,"insufficient available RAM")
+                if (self.root/"PAUSE").exists():raise ValueError("operator pause")
+                return
+            except ValueError as e:
+                self.emit("RESOURCE_WAIT",workers=0,reason=str(e));time.sleep(60)
+    def plan(self,a,k,folder):
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=self.root) as td:
+            sel=P(td)/"selectors.txt"
+            sp.run(["python3",str(self.source/"reference/qtr_c90_exact_native_campaign_001.py"),
+                    "selectors","--logical-class",str(k),"--output",str(sel)],cwd=self.source,
+                    check=True,timeout=90,stdout=sp.DEVNULL)
+            if not folder.exists():b.plan(sel,folder,16,k,a)
+        c.frozen_inputs(folder,self.source,a,k)
+        return c.read(folder/"manifest.json")
+    def old_candidate(self,a,k,i,sel,j):
+        # Reuse five complete guarded local receipts. Remaining candidate-only
+        # batches must be reproduced byte-for-byte to establish local runtime.
+        inv=c.read(c.ROOT/"evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json")
+        matches=[e for e in inv["entries"] if (e["algebra"],e["logical_class"],e["batch"])==(a,k,i)]
+        if not matches:return None,None
+        check(len(matches)==1,"ambiguous retained row")
+        e=matches[0]
+        check(e["selectors_sha256"]==c.digest(sel),"retained selector drift")
+        for n,t in REUSE.items():
+            if t!=(a,k,i):continue
+            p=self.w/"receipts"/f"{n}-attempt-1";rec=p/"local-candidate.json";r=c.read(rec)
+            binding=c.read(p/"binding.json");runtime=c.read(p/"local-runtime.json")
+            check(c.digest(rec)==e["receipt_sha256"] and r["runtime_sha256"]==c.digest(p/"local-runtime.json") and
+                  all(r[x]==v for x,v in runtime.items() if x!="record_type"),"retained runtime binding")
+            check(binding["job"]["selectors_sha256"]==j["selectors_sha256"] and
+                  binding["job"]["graph_sha256"]==b.GRAPHS[a][1] and binding["evaluator_sha256"]==c.BINARY_SHA and
+                  binding["job"]["algebra"]==a and binding["job"]["logical_class"]==k and binding["job"]["batch"]==i,
+                  "retained job drift")
+            for f,x in (("binding.json","binding_sha256"),("rows.jsonl","rows_sha256"),("time.txt","time_sha256"),("stderr.txt","stderr_sha256")):
+                check(c.digest(p/f)==r[x],"retained artifact hash")
+            check(r["returncode"]==0 and r["preflight_available_bytes"]>=c.CAP+c.RESERVE and
+                  c.RESERVE<=r["minimum_available_bytes"]<=r["preflight_available_bytes"] and
+                  0<c.peak_from_time(p/"time.txt")<=r["peak_rss_bytes"]<=c.CAP and
+                  r["quality_exposed"] is False and r["independent_execution_attested"] is False and
+                  r["campaign_admission"] is False,"retained guard")
+            check(c.digest(p/"rows.jsonl")==e["rows_sha256"],"retained row digest")
+            c.verify_rows(j,sel,p/"rows.jsonl")
+            return (p/"rows.jsonl",rec),e["rows_sha256"]
+        return None,e["rows_sha256"]
+    def sample(self,proc,out,bs,pre,deadline,i,lockfds):
+        minimum=pre;peak=0;last=0
+        try:
+            while proc.poll() is None:
+                cur=c.available();minimum=min(cur,minimum)
+                try:children=P(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
+                except FileNotFoundError:children=[]
+                for pid in children:
+                    try:s=P(f"/proc/{pid}/status").read_text()
+                    except FileNotFoundError:continue
+                    m=re.search(r"^VmRSS:\s+(\d+)",s,re.M)
+                    if m:peak=max(peak,int(m.group(1))*1024)
+                c.check_memory_guard(out,bs,"sampled",cur,minimum,peak)
+                check(time.monotonic()<deadline,"bounded batch deadline")
+                if time.monotonic()-last>=30:
+                    local.disk_guard(self.w)
+                    # Count complete lines only; no numerical result values
+                    # enter console events or status snapshots.
+                    partial=out/"rows.partial"
+                    provisional=partial.read_bytes().count(b"\n")
+                    self.emit("RUNNING",workers=1,batch=i,batch_provisional=provisional,
+                              worker_rss_bytes=peak,minimum_available_bytes=minimum,
+                              reason=None)
+                    last=time.monotonic()
+                time.sleep(.25)
+            check(proc.returncode==0,"native evaluator nonzero exit")
+        except BaseException:
+            try:os.killpg(proc.pid,signal.SIGTERM)
+            except ProcessLookupError:pass
+            try:proc.wait(timeout=3)
+            except sp.TimeoutExpired:os.killpg(proc.pid,signal.SIGKILL);proc.wait()
+            raise
+        return min(minimum,c.available()),peak
+    def execute(self,a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds):
+        base=folder/f"batch-{i:03d}"
+        base.mkdir(mode=0o700,exist_ok=True)
+        for attempt in (1,2):
+            out=base/f"attempt-{attempt}"
+            if out.exists():
+                if (out/"runtime.json").exists():
+                    r=receipt_check(out,j,sel)
+                    check(c.read(out/"binding.json")["protected_head"]==self.head,"runtime protected head drift")
+                    check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
+                    return out,r,False
+                # Preserve every incomplete attempt. Lock inherited by worker
+                # prevents a restart while an orphan evaluator is still active.
+                if not (out/"terminal.json").exists():
+                    c.write(out/"terminal.json",dict(status="INTERRUPTED_WITHOUT_DURABLE_RUNTIME",
+                            attempt=attempt,recorded_utc=utc(),quality_exposed=False))
+                continue
+            self.resource_wait()
+            self.refresh();check(any(x["work_unit_id"]==key(a,k) for x in self.index["work_units"]),"class already admitted")
+            sh=self.census(a,k)
+            pre=c.available();check(pre>=c.CAP+c.RESERVE,"memory preflight")
+            check(identity==[c.file_identity(x) for x in (evaluator,graph)],"staged evaluator/graph changed")
+            out.mkdir(mode=0o700)
+            binding=dict(record_type="QTR_C90_CONTINUOUS_BINDING/1",authority=AUTH,protected_head=self.head,
+                solve_head=sh,source_head=b.HEAD,activation_head=b.ACTIVATION,job=j,attempt=attempt,
+                evaluator_sha256=c.BINARY_SHA,graph_sha256=b.GRAPHS[a][1],execution_origin="CHAD_LOCAL_OS_ONLY",
+                retained_candidate_sha256=expected,quality_exposed=False,campaign_admission=False)
+            c.write(out/"binding.json",binding)
+            bs=c.digest(out/"binding.json");start=int(time.time());sel_identity=c.file_identity(sel)
+            self.emit("RUNNING",workers=1,batch=i,batch_provisional=0,attempt=attempt,worker_rss_bytes=0,reason=None)
+            try:
+                with (out/"rows.partial").open("xb") as rows,(out/"stderr.txt").open("xb") as err:
+                    proc=sp.Popen(["/usr/bin/time","-v","-o",str(out/"time.txt"),"/usr/bin/nice","-n","10",
+                        str(evaluator),"--native",str(graph),"--selectors",str(sel)],stdout=rows,stderr=err,
+                        start_new_session=True,pass_fds=lockfds,env={"PATH":"/usr/bin:/bin","LC_ALL":"C"})
+                    minimum,peak=self.sample(proc,out,bs,pre,time.monotonic()+1200,i,lockfds)
+                    rows.flush();os.fsync(rows.fileno())
+                peak=max(peak,c.peak_from_time(out/"time.txt"));cur=c.available();minimum=min(cur,minimum)
+                c.check_memory_guard(out,bs,"terminal",cur,minimum,peak)
+                check(identity==[c.file_identity(x) for x in (evaluator,graph)] and sel_identity==c.file_identity(sel),"input artifact drift")
+                check((out/"stderr.txt").stat().st_size==0,"evaluator stderr")
+                c.verify_rows(j,sel,out/"rows.partial");os.replace(out/"rows.partial",out/"rows.jsonl")
+                r=dict(record_type="QTR_C90_CONTINUOUS_RUNTIME/1",binding_sha256=bs,count=j["count"],
+                    started_epoch=start,finished_epoch=int(time.time()),returncode=0,preflight_available_bytes=pre,
+                    minimum_available_bytes=minimum,peak_rss_bytes=peak,rows_sha256=c.digest(out/"rows.jsonl"),
+                    time_sha256=c.digest(out/"time.txt"),stderr_sha256=c.digest(out/"stderr.txt"),
+                    execution_origin="CHAD_LOCAL_OS_ONLY",campaign_admission=False,quality_exposed=False,
+                    independent_execution_attested=False)
+                c.write(out/"runtime.json",r)
+            except (ValueError,OSError,sp.SubprocessError) as exc:
+                c.write(out/"terminal.json",dict(status="FAILED",attempt=attempt,reason=type(exc).__name__,
+                          recorded_utc=utc(),quality_exposed=False))
+                self.emit("RETRY_WAIT",workers=0,reason="batch runtime failed; preserved attempt",attempt=attempt)
+                time.sleep(60)
+                continue
+            check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
+            receipt_check(out,j,sel)
+            return out,r,True
+        raise ValueError("two local attempts exhausted")
+    def candidate(self,out,j,sel,r,sh):
+        receipt=out/"candidate.json"
+        result=dict(r,record_type="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1",
+                    runtime_sha256=c.digest(out/"runtime.json"),solve_return_head=sh)
+        if receipt.exists():
+            old=c.read(receipt)
+            check(all(old[x]==v for x,v in result.items() if x!="solve_return_head"),"candidate receipt drift")
+        else:c.write(receipt,result)
+        return receipt
+    def collect(self,a,k,folder,m):
+        entries=[];raw=[];selectors=[]
+        for i,e in enumerate(m["entries"]):
+            sel=folder/e["selector_file"]
+            j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
+            exact_scope(j,a,k,i,sel)
+            reuse,expected=self.old_candidate(a,k,i,sel,j)
+            if reuse:rows,receipt=reuse
+            else:
+                base=folder/f"batch-{i:03d}"
+                valid=[p for p in base.glob("attempt-*") if (p/"runtime.json").is_file()]
+                check(len(valid)==1,"missing or ambiguous completed batch")
+                out=valid[0];r=receipt_check(out,j,sel)
+                binding=c.read(out/"binding.json")
+                check(binding["protected_head"]==self.head and binding["attempt"]==int(out.name[-1]) and
+                      binding["retained_candidate_sha256"]==expected,"batch protected identity")
+                rows=out/"rows.jsonl";receipt=out/"candidate.json";candidate=c.read(receipt)
+                check(candidate["record_type"]=="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1" and
+                      candidate["runtime_sha256"]==c.digest(out/"runtime.json") and
+                      all(candidate[x]==v for x,v in r.items() if x!="record_type"),"candidate receipt drift")
+                check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
+            c.verify_rows(j,sel,rows)
+            entries.append(dict(batch=i,count=j["count"],selectors_sha256=c.digest(sel),
+                                rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance="CHAD_LOCAL_OS_ONLY"))
+            raw.append(rows.read_bytes());selectors.append(sel.read_bytes())
+        check([e["batch"] for e in entries]==list(range(22)) and sum(e["count"] for e in entries)==347,
+              "complete class coverage")
+        check(b.sha(b"".join(selectors))==m["input_sha256"],"complete selector digest")
+        return entries,b"".join(raw)
+    def semantic(self,a,k,rows,target):
+        result=sp.run(["python3",str(self.source/"reference/qtr_c90_exact_native_campaign_001.py"),
+              "validate-shard","--algebra",a,"--logical-class",str(k),"--rows",str(rows),"--output",str(target)],
+              cwd=self.source,check=False,timeout=120,stdout=sp.DEVNULL)
+        check(result.returncode==0,"frozen semantic validator rejected")
+        s=c.read(target)
+        check(s["status"]=="C90_ACTIVATED_SELECTOR_SHARD_EVALUATED" and s["selector_count"]==347 and
+              s["algebra"]==a and s["logical_class"]==k and s["orchestration_head"]==b.HEAD and
+              all(s[x] is False for x in ("quality_exposed","independent_scoring_performed","corrections_fixed","matched_comparison_performed")),
+              "frozen semantic receipt")
+    def complete(self,a,k,folder,m,sh):
+        import tempfile
+        entries,raw=self.collect(a,k,folder,m)
+        rows=folder/"joined.jsonl";semantic=folder/"semantic.json"
+        if rows.exists():check(rows.read_bytes()==raw,"joined artifact drift")
+        else:b.commit(rows,raw)
+        with tempfile.TemporaryDirectory(dir=folder) as td:
+            target=P(td)/"semantic.json";self.semantic(a,k,rows,target)
+            if semantic.exists():check(semantic.read_bytes()==target.read_bytes(),"semantic replay drift")
+            else:b.commit(semantic,target.read_bytes())
+        self.census(a,k)
+        result=dict(record_type="QTR_C90_CONTINUOUS_COMPLETION/1",authority=AUTH,protected_head=self.head,
+            solve_readback_head=sh,source_head=b.HEAD,activation_head=b.ACTIVATION,algebra=a,logical_class=k,
+            selectors=347,verified_batches=22,evaluator_sha256=c.BINARY_SHA,native_graph_sha256=b.GRAPHS[a][1],
+            rows_sha256=c.digest(rows),semantic_receipt_sha256=c.digest(semantic),
+            semantic_validation_status="C90_ACTIVATED_SELECTOR_SHARD_EVALUATED",batch_evidence=entries,
+            quality_exposed=False,independent_execution_attested=False,independent_scoring_performed=False,
+            certification=False,campaign_admission=False)
+        c.write(folder/"completion.json",result)
+        self.emit("CLASS_COMPLETE",workers=0,class_verified=347,batch_provisional=0,batch=None,reason=None)
+    def verify_complete(self,a,k):
+        import tempfile
+        folder=self.root/a/f"class-{k:03d}";m=c.read(folder/"manifest.json")
+        c.frozen_inputs(folder,self.source,a,k)
+        entries,raw=self.collect(a,k,folder,m)
+        p=folder/"completion.json";r=c.read(p)
+        check(r["record_type"]=="QTR_C90_CONTINUOUS_COMPLETION/1" and r["authority"]==AUTH and
+              r["protected_head"]==self.head and r["source_head"]==b.HEAD and r["activation_head"]==b.ACTIVATION and
+              r["algebra"]==a and r["logical_class"]==k and r["selectors"]==347 and r["verified_batches"]==22 and
+              r["batch_evidence"]==entries and r["evaluator_sha256"]==c.BINARY_SHA and r["native_graph_sha256"]==b.GRAPHS[a][1] and
+              r["semantic_validation_status"]=="C90_ACTIVATED_SELECTOR_SHARD_EVALUATED" and
+              all(r[x] is False for x in ("quality_exposed","independent_execution_attested","independent_scoring_performed","certification","campaign_admission")),
+              "completion identity")
+        check((folder/"joined.jsonl").read_bytes()==raw and c.digest(folder/"joined.jsonl")==r["rows_sha256"],"joined digest")
+        with tempfile.TemporaryDirectory(dir=self.root) as td:
+            target=P(td)/"semantic.json";self.semantic(a,k,folder/"joined.jsonl",target)
+            check(target.read_bytes()==(folder/"semantic.json").read_bytes() and c.digest(target)==r["semantic_receipt_sha256"],"semantic replay")
+        self.census(a,k)
+        print("CLASS_REPLAY_VERIFIED",a,k,347,c.digest(p),flush=True)
+    def process_class(self,a,k,lockfds):
+        self.emit("CLASS_PREPARING",class_id=key(a,k),class_verified=0,batch=None,batch_provisional=0,workers=0,reason=None)
+        self.resource_wait();self.census(a,k)
+        observed=sp.check_output(["colab","sessions"],timeout=60,text=True)
+        check(not re.search(r"\[[^\]]*(?:qtr|c90)[^\]]*\]",observed,re.I),"external QTR session present")
+        folder=self.root/a/f"class-{k:03d}";folder.parent.mkdir(mode=0o700,exist_ok=True)
+        m=self.plan(a,k,folder)
+        evaluator=self.w/"eval-compact";graph=self.w/"graphs"/f"compiled-{a}.qtrbin"
+        check(c.digest(evaluator)==c.BINARY_SHA and c.digest(graph)==b.GRAPHS[a][1],"qualified graph or binary changed")
+        identity=[c.file_identity(x) for x in (evaluator,graph)]
+        count=0
+        for i,e in enumerate(m["entries"]):
+            sel=folder/e["selector_file"]
+            j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
+            exact_scope(j,a,k,i,sel)
+            reuse,expected=self.old_candidate(a,k,i,sel,j)
+            if reuse:
+                count+=j["count"];self.emit("REUSED",class_verified=count,batch=i,batch_provisional=0,workers=0)
+                continue
+            out,r,new=self.execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds)
+            self.emit("VERIFYING",workers=0,batch=i,batch_provisional=j["count"])
+            sh=self.census(a,k)
+            first=not (out/"candidate.json").exists()
+            self.candidate(out,j,sel,r,sh)
+            if first:
+                self.status["durable_local_rows"]+=j["count"]
+                self.status["durable_runtime_seconds"]+=r["finished_epoch"]-r["started_epoch"]
+            count+=j["count"]
+            if new:
+                self.status["verified_new_rows"]+=j["count"]
+                self.status["runtime_seconds"]+=r["finished_epoch"]-r["started_epoch"]
+            self.emit("BATCH_VERIFIED",class_verified=count,batch=i,batch_provisional=0,workers=0,reason=None)
+        self.complete(a,k,folder,m,self.census(a,k))
+    def inventory(self):
+        complete=set();blocked=set();durable=0;seconds=0
+        for a in b.GRAPHS:
+            for folder in (self.root/a).glob("class-*"):
+                if (folder/"completion.json").is_file():complete.add(a+"/"+folder.name)
+                if (folder/"blocked.json").is_file():blocked.add(a+"/"+folder.name)
+                for p in folder.glob("batch-*/attempt-*/candidate.json"):
+                    r=c.read(p);durable+=r["count"];seconds+=r["finished_epoch"]-r["started_epoch"]
+        pending={x["work_unit_id"] for x in self.index["work_units"]}
+        self.status.update(awaiting_admission=len(complete & pending),blocked_classes=len(blocked & pending),
+                           durable_local_rows=durable,durable_runtime_seconds=seconds,remaining_classes=len(pending))
+        return complete,blocked
+    def loop(self):
+        local.disk_guard(self.w);c.current_main(self.head);c.profile()
+        check(not local.git(c.ROOT,"status","--porcelain","--untracked-files=no").strip(),"modified runner")
+        with ExitStack() as stack:
+            locks=[]
+            for p in (self.d/"controller.lock",self.w/"controller.lock",self.w/"class001-launch.lock",
+                      P("/tmp")/f"gcl-qtr-c90-compact-{os.getuid()}.lock"):
+                fd=os.open(p,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+                f=stack.enter_context(os.fdopen(fd,"r+"));fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);locks.append(fd)
+            check(sp.run(["pgrep","-x","eval-compact"],stdout=sp.DEVNULL).returncode==1,"another evaluator active")
+            from qtr_c90_live_dashboard import serve
+            server=serve(self.root/"status.json");stack.callback(server.server_close);stack.callback(server.shutdown)
+            while True:
+                try:
+                    self.refresh();complete,blocked=self.inventory()
+                    if self.index["remaining"]==0:
+                        self.emit("COMPLETE",workers=0,class_id=None,batch=None,reason=None);return
+                    if self.status["awaiting_admission"]>=BACKLOG:
+                        self.emit("ADMISSION_BACKPRESSURE",workers=0,class_id=None,batch=None,reason="two classes awaiting protected review");time.sleep(60);continue
+                    choices=priority(self.index,complete,blocked)
+                    if not choices:
+                        self.emit("WAITING_FOR_ELIGIBLE_WORK",workers=0,class_id=None,batch=None,
+                                  reason="pending classes complete or blocked");time.sleep(60);continue
+                    a,k=choices[0]
+                    try:self.process_class(a,k,tuple(locks))
+                    except (sp.SubprocessError,TimeoutError):
+                        self.emit("RETRY_WAIT",workers=0,reason="transport or validation process interrupted");time.sleep(60)
+                    except ValueError as exc:
+                        if str(exc) in ("protected Solve main moved during three readbacks",
+                                        "Solve moved during census","protected Solve main moved during issue readback"):
+                            self.emit("RETRY_WAIT",workers=0,reason="protected readback moved");time.sleep(60);continue
+                        if str(exc)=="protected execution closure changed":raise
+                        folder=self.root/a/f"class-{k:03d}";folder.mkdir(parents=True,mode=0o700,exist_ok=True)
+                        p=folder/"blocked.json"
+                        if not p.exists():c.write(p,dict(status="CLASS_BLOCKED",class_id=key(a,k),reason=str(exc),utc=utc()))
+                        self.emit("CLASS_BLOCKED",workers=0,reason="class custody or evidence boundary; advancing eligible work")
+                except (sp.SubprocessError,TimeoutError):
+                    self.emit("RETRY_WAIT",workers=0,reason="protected readback unavailable");time.sleep(60)
+def main():
+    p=argparse.ArgumentParser()
+    for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
+    p.add_argument("--verify-class",nargs=2,metavar=("ALGEBRA","CLASS"))
+    a=p.parse_args();s=Supervisor(a.evidence,a.work,a.solve)
+    if a.verify_class:
+        alg,k=a.verify_class;k=int(k);check(alg in b.GRAPHS and 0<=k<256,"verify class scope")
+        s.refresh();s.verify_complete(alg,k)
+    else:
+        try:s.loop()
+        except BaseException:
+            # Preserve a stale/failed dashboard status, never claim a running worker.
+            try:s.emit("STOPPED",workers=0,reason="supervisor stopped; inspect private logs")
+            except Exception:pass
+            raise
+if __name__=="__main__":main()
