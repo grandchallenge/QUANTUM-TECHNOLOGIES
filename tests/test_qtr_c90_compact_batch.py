@@ -64,6 +64,16 @@ class CompactBatchTests(unittest.TestCase):
         self.head=mod.githead(ROOT)
         # Isolate only the provider/frozen-source and real graph identity boundary
         # in the fixture; execute the real guarded subprocess and custody code.
+        # Synthetic graph and lease must not consume the live admission roster.
+        # Production admission validation remains exercised by continuous tests.
+        fixture_index=self.d/"continuous-index.json"
+        fixture_index.write_text(json.dumps({"record_type":"QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1","entries":[]}))
+        ctx=patch.object(B,"CONTINUOUS_INDEX",fixture_index)
+        ctx.start();self.addCleanup(ctx.stop)
+        # Keep the synthetic subprocess lock separate from the live worker.
+        original_path=mod.P
+        ctx=patch.object(mod,"P",side_effect=lambda value: self.d if value=="/tmp" else original_path(value))
+        ctx.start();self.addCleanup(ctx.stop)
         orig_h=B.h
         def fixture_h(path):
             if path==self.engine:return mod.BINARY_SHA
