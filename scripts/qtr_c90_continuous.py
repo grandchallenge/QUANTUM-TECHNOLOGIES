@@ -18,6 +18,7 @@ REUSE={1348:("sum_product_bsc_p_0_1",2,2),1349:("soft_tropical_base_2",1,1),
 PREFIX={"sum_product_bsc_p_0_1":"SP","soft_tropical_base_2":"ST","min_plus_hamming":"MP"}
 BACKLOG=2
 LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7")
 
 def serialized(method):
     @wraps(method)
@@ -38,7 +39,8 @@ def utc():return datetime.now(timezone.utc).isoformat()
 def key(a,k):return f"{a}/class-{k:03d}"
 def priority(index,completed,blocked):
     candidates=[(j["algebra"],j["logical_class"]) for j in index["work_units"]
-                if j["work_unit_id"] not in completed and j["work_unit_id"] not in blocked]
+                if j["work_unit_id"] not in completed and j["work_unit_id"] not in blocked
+                and (j["algebra"],j["logical_class"]) not in b.COLAB_LANES]
     return sorted(candidates,key=lambda z:(list(PARTIAL).index(z) if z in PARTIAL else 3,
                                          list(PREFIX).index(z[0]),z[1]))
 def exact_scope(j,a,k,i,sel):
@@ -91,14 +93,17 @@ class Supervisor:
             running=active[0] if active else self.lanes[lane]
             self.status.update(phase="RUNNING" if active else phase,updated_utc=utc(),
                 workers=len(active),batch=running["batch"],batch_provisional=sum(v.get("batch_provisional",0) for v in active),
-                worker_rss_bytes=sum(v.get("worker_rss_bytes",0) for v in active),
+                worker_rss_bytes=max((v.get("worker_rss_bytes",0) for v in active),default=0),
+                aggregate_worker_rss_bytes=sum(v.get("worker_rss_bytes",0) for v in active),
                 active_batches=sorted(active,key=lambda v:v["batch"]),reason=fields.get("reason"))
         else:
             self.status.update(phase=phase,updated_utc=utc(),**fields)
             self.status["active_batches"]=[]
+            self.status["aggregate_worker_rss_bytes"]=0
         self.status.update(available_bytes=c.available(),workspace_free_bytes=shutil.disk_usage(self.w).free,
                            physical_free_bytes=shutil.disk_usage("/mnt/c").free,
                            worker_cap_bytes=c.CAP,host_reserve_bytes=c.RESERVE)
+        self.status["provider_lanes"]=[c.read(p) for p in sorted(self.root.glob("colab-lane-*.json"))]
         atomic(self.root/"status.json",self.status)
         msg="QTR "+json.dumps({k:v for k,v in self.status.items() if k not in ("record_type","run_id")},sort_keys=True)
         print(msg,flush=True)
@@ -258,7 +263,7 @@ class Supervisor:
             if out.exists():
                 if (out/"runtime.json").exists():
                     r=receipt_check(out,j,sel)
-                    check(c.read(out/"binding.json")["protected_head"] in (LEGACY_PIN,self.head),"runtime protected head drift")
+                    check(c.read(out/"binding.json")["protected_head"] in (*LEGACY_PINS,self.head),"runtime protected head drift")
                     check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
                     return out,r,False
                 # Preserve every incomplete attempt. Lock inherited by worker
@@ -318,6 +323,32 @@ class Supervisor:
             check(all(old[x]==v for x,v in result.items() if x!="solve_return_head"),"candidate receipt drift")
         else:c.write(receipt,result)
         return receipt
+    def provider_batch(self,a,k,folder,i,e):
+        check((a,k) in b.COLAB_LANES,"provider class outside protected allocation")
+        stem=folder/f"batch-{i:03d}"
+        receipt=stem.with_suffix(".verified.json");claim=c.read(receipt)
+        binding=c.custody_fields(folder,i,claim["compact_binding_sha256"],claim["compact_runtime_sha256"])
+        rows=stem.with_suffix(".rows.jsonl");sel=stem.with_suffix(".selectors.txt")
+        lease=binding["lease"];provider=lease["provider_execution_id"];name=b.COLAB_LANES[a,k]
+        check(claim["record_type"]=="QTR_C90_FROZEN_NATIVE_BATCH_CUSTODY/1" and
+              claim["status"]=="NATIVE_BATCH_VERIFIED__NO_SCIENTIFIC_PROMOTION" and
+              claim["source_head"]==b.HEAD and claim["activation_head"]==b.ACTIVATION and
+              claim["algebra"]==binding["algebra"]==a and claim["logical_class"]==binding["logical_class"]==k and
+              claim["batch"]==binding["batch"]==i and claim["count"]==binding["count"]==e["count"] and
+              claim["selectors_sha256"]==binding["selectors_sha256"]==c.digest(sel) and
+              claim["rows_sha256"]==c.digest(rows) and claim["evaluator_sha256"]==c.BINARY_SHA and
+              claim["native_graph_sha256"]==b.GRAPHS[a][1] and claim["quality_exposed"] is False,
+              "provider custody identity")
+        check(lease["provider_class"]=="hosted_session" and lease["adapter"]=="gcl-colab-cli-v0.7.4" and
+              lease["workers_on_session"]==1 and lease["repository_write_credentials"] is False,
+              "provider lease scope")
+        check(self.remote is not None,"protected main not read back")
+        local.git(c.ROOT,"merge-base","--is-ancestor",binding["protected_head"],self.remote)
+        check(not local.git(c.ROOT,"diff","--name-only",self.head,binding["protected_head"],"--","scripts","reference","execution").strip(),"provider binding closure drift")
+        pre=stem.with_suffix(".provider-readback.txt");post=stem.with_suffix(".provider-return-readback.txt")
+        check(c.digest(pre)==lease["provider_readback_sha256"] and all(
+              f"[{name}] {provider} |" in p.read_text() for p in (pre,post)),"owned provider readback")
+        return rows,receipt
     def collect(self,a,k,folder,m):
         entries=[];raw=[];selectors=[]
         for i,e in enumerate(m["entries"]):
@@ -325,14 +356,16 @@ class Supervisor:
             j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
             exact_scope(j,a,k,i,sel)
             reuse,expected=self.old_candidate(a,k,i,sel,j)
-            if reuse:rows,receipt=reuse
+            if (a,k) in b.COLAB_LANES:
+                rows,receipt=self.provider_batch(a,k,folder,i,e)
+            elif reuse:rows,receipt=reuse
             else:
                 base=folder/f"batch-{i:03d}"
                 valid=[p for p in base.glob("attempt-*") if (p/"runtime.json").is_file()]
                 check(len(valid)==1,"missing or ambiguous completed batch")
                 out=valid[0];r=receipt_check(out,j,sel)
                 binding=c.read(out/"binding.json")
-                check(binding["protected_head"] in (LEGACY_PIN,self.head) and binding["attempt"]==int(out.name[-1]) and
+                check(binding["protected_head"] in (*LEGACY_PINS,self.head) and binding["attempt"]==int(out.name[-1]) and
                       binding["retained_candidate_sha256"]==expected,"batch protected identity")
                 rows=out/"rows.jsonl";receipt=out/"candidate.json";candidate=c.read(receipt)
                 check(candidate["record_type"]=="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1" and
@@ -341,7 +374,7 @@ class Supervisor:
                 check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
             c.verify_rows(j,sel,rows)
             entries.append(dict(batch=i,count=j["count"],selectors_sha256=c.digest(sel),
-                                rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance="CHAD_LOCAL_OS_ONLY"))
+                                rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance=b.class_provenance(a,k)))
             raw.append(rows.read_bytes());selectors.append(sel.read_bytes())
         check([e["batch"] for e in entries]==list(range(22)) and sum(e["count"] for e in entries)==347,
               "complete class coverage")
@@ -358,6 +391,19 @@ class Supervisor:
               all(s[x] is False for x in ("quality_exposed","independent_scoring_performed","corrections_fixed","matched_comparison_performed")),
               "frozen semantic receipt")
     def complete(self,a,k,folder,m,sh):
+        lock=os.open(self.root/"completion.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        try:
+            while True:
+                fcntl.flock(lock,fcntl.LOCK_EX)
+                try:
+                    self.refresh();self.inventory()
+                    if self.status["awaiting_admission"]<BACKLOG:
+                        return self._complete(a,k,folder,m,sh)
+                finally:fcntl.flock(lock,fcntl.LOCK_UN)
+                if (a,k) not in b.COLAB_LANES:self.emit("ADMISSION_BACKPRESSURE",workers=0,reason="two classes awaiting protected review")
+                time.sleep(30)
+        finally:os.close(lock)
+    def _complete(self,a,k,folder,m,sh):
         import tempfile
         entries,raw=self.collect(a,k,folder,m)
         rows=folder/"joined.jsonl";semantic=folder/"semantic.json"
@@ -376,7 +422,8 @@ class Supervisor:
             quality_exposed=False,independent_execution_attested=False,independent_scoring_performed=False,
             certification=False,campaign_admission=False)
         c.write(folder/"completion.json",result)
-        self.emit("CLASS_COMPLETE",workers=0,class_verified=347,batch_provisional=0,batch=None,reason=None)
+        if (a,k) not in b.COLAB_LANES:
+            self.emit("CLASS_COMPLETE",workers=0,class_verified=347,batch_provisional=0,batch=None,reason=None)
     def verify_complete(self,a,k):
         import tempfile
         folder=self.root/a/f"class-{k:03d}";m=c.read(folder/"manifest.json")
@@ -384,7 +431,7 @@ class Supervisor:
         entries,raw=self.collect(a,k,folder,m)
         p=folder/"completion.json";r=c.read(p)
         check(r["record_type"]=="QTR_C90_CONTINUOUS_COMPLETION/1" and r["authority"]==AUTH and
-              r["protected_head"] in (LEGACY_PIN,self.head) and r["source_head"]==b.HEAD and r["activation_head"]==b.ACTIVATION and
+              r["protected_head"] in (*LEGACY_PINS,self.head) and r["source_head"]==b.HEAD and r["activation_head"]==b.ACTIVATION and
               r["algebra"]==a and r["logical_class"]==k and r["selectors"]==347 and r["verified_batches"]==22 and
               r["batch_evidence"]==entries and r["evaluator_sha256"]==c.BINARY_SHA and r["native_graph_sha256"]==b.GRAPHS[a][1] and
               r["semantic_validation_status"]=="C90_ACTIVATED_SELECTOR_SHARD_EVALUATED" and
@@ -400,7 +447,9 @@ class Supervisor:
         self.emit("CLASS_PREPARING",class_id=key(a,k),class_verified=0,batch=None,batch_provisional=0,workers=0,reason=None)
         self.resource_wait();self.census(a,k)
         observed=sp.check_output(["colab","sessions"],timeout=60,text=True)
-        check(not re.search(r"\[[^\]]*(?:qtr|c90)[^\]]*\]",observed,re.I),"external QTR session present")
+        names=set(re.findall(r"\[([^\]]*(?:qtr|c90)[^\]]*)\]",observed,re.I))
+        check(names<=set(b.COLAB_LANES.values()),"unallocated external QTR session present")
+        check((a,k) not in b.COLAB_LANES,"local work overlaps provider allocation")
         folder=self.root/a/f"class-{k:03d}";folder.parent.mkdir(mode=0o700,exist_ok=True)
         m=self.plan(a,k,folder)
         evaluator=self.w/"eval-compact";graph=self.w/"graphs"/f"compiled-{a}.qtrbin"
@@ -447,16 +496,18 @@ class Supervisor:
                 i+=n
         self.complete(a,k,folder,m,self.census(a,k))
     def inventory(self):
-        complete=set();blocked=set();durable=0;seconds=0
+        complete=set();blocked=set();durable=0;seconds=0;provider_rows=0
         for a in b.GRAPHS:
             for folder in (self.root/a).glob("class-*"):
                 if (folder/"completion.json").is_file():complete.add(a+"/"+folder.name)
                 if (folder/"blocked.json").is_file():blocked.add(a+"/"+folder.name)
+                for p in folder.glob("batch-*.verified.json"):
+                    if (a,int(folder.name.split("-")[1])) in b.COLAB_LANES:provider_rows+=c.read(p)["count"]
                 for p in folder.glob("batch-*/attempt-*/candidate.json"):
                     r=c.read(p);durable+=r["count"];seconds+=r["finished_epoch"]-r["started_epoch"]
         pending={x["work_unit_id"] for x in self.index["work_units"]}
         self.status.update(awaiting_admission=len(complete & pending),blocked_classes=len(blocked & pending),
-                           durable_local_rows=durable,durable_runtime_seconds=seconds,remaining_classes=len(pending))
+                           durable_local_rows=durable,durable_provider_rows=provider_rows,durable_runtime_seconds=seconds,remaining_classes=len(pending))
         return complete,blocked
     def loop(self):
         local.disk_guard(self.w);self.refresh();c.profile()

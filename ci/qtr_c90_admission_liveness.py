@@ -10,6 +10,7 @@ PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 PARALLEL_PIN="2f78b78936bd5f97f4239ce947d26075777d56e7"
 ALLOWED_PINS=(PIN,PARALLEL_PIN)
 ALG="sum_product_bsc_p_0_1"
+COLAB_PAIRS={("soft_tropical_base_2",2),("min_plus_hamming",2)}
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 def read(f):return json.loads(f.read_bytes())
@@ -42,27 +43,46 @@ def audit_coverage(f):
     e=read(f);folder=f.parent;entries=e["batch_evidence"]
     require([b["batch"] for b in entries]==list(range(22)),"batch roster")
     seen=set();receipts=set();joined=[]
+    provider=(e["algebra"],e["logical_class"]) in COLAB_PAIRS
     for i,b in enumerate(entries):
         sel=folder/f"batch-{i:03d}.selectors.txt"
-        require(b["count"]==min(16,347-16*i) and b["provenance"]=="CHAD_LOCAL_OS_ONLY"
+        require(b["count"]==min(16,347-16*i) and b["provenance"]==("COLAB_PROVIDER_CUSTODY" if provider else "CHAD_LOCAL_OS_ONLY")
                 and sha(sel)==b["selectors_sha256"],"selector/provenance")
         for line in sel.read_bytes().splitlines():
             key=line.split()[0]
             require(key not in seen,"duplicate selector");seen.add(key)
-        # Earlier partial classes have already been admitted. A new kind of
-        # retained receipt needs a distinct review route, not inferred approval.
-        candidates=list((folder/f"batch-{i:03d}").glob("attempt-*/candidate.json"))
-        require(len(candidates)==1,"nonstandard/missing/duplicate receipt")
-        r=candidates[0];rd=read(r);binding=read(r.parent/"binding.json")
-        require(sha(r)==b["receipt_sha256"] and sha(r.parent/"rows.jsonl")==b["rows_sha256"]
-                and sha(r.parent/"binding.json")==rd["binding_sha256"]
-                and sha(r.parent/"runtime.json")==rd["runtime_sha256"],"receipt binding")
-        require(binding["job"]["logical_class"]==e["logical_class"]
-                and binding["job"]["algebra"]==e["algebra"] and binding["job"]["batch"]==i
-                and binding["job"]["selectors_sha256"]==b["selectors_sha256"]
-                and binding["attempt"] in (1,2),"batch scope")
+        if provider:
+            stem=folder/f"batch-{i:03d}"
+            r=stem.with_suffix(".verified.json");rd=read(r)
+            binding_path=stem.with_suffix(".binding.json");runtime_path=stem.with_suffix(".runtime.json")
+            binding=read(binding_path);runtime=read(runtime_path);lease=binding["lease"]
+            rows_path=stem.with_suffix(".rows.jsonl")
+            require(sha(r)==b["receipt_sha256"] and sha(rows_path)==b["rows_sha256"]==runtime["rows_sha256"]
+                    and sha(binding_path)==rd["compact_binding_sha256"]==runtime["binding_sha256"]
+                    and sha(runtime_path)==rd["compact_runtime_sha256"],"provider receipt binding")
+            require(binding["logical_class"]==e["logical_class"] and binding["algebra"]==e["algebra"]
+                    and binding["batch"]==i and binding["count"]==b["count"]
+                    and binding["selectors_sha256"]==b["selectors_sha256"]
+                    and lease["provider_class"]=="hosted_session" and lease["adapter"]=="gcl-colab-cli-v0.7.4"
+                    and lease["workers_on_session"]==1 and lease["repository_write_credentials"] is False
+                    and lease["attempt"] in (1,2)
+                    and all(runtime[x]==lease[x] for x in ("lease_id","provider_execution_id","attempt")),"provider scope")
+            rows=rows_path.read_bytes()
+        else:
+            # Earlier partial classes have already been admitted. A new kind of
+            # retained receipt needs a distinct review route, not inferred approval.
+            candidates=list((folder/f"batch-{i:03d}").glob("attempt-*/candidate.json"))
+            require(len(candidates)==1,"nonstandard/missing/duplicate receipt")
+            r=candidates[0];rd=read(r);binding=read(r.parent/"binding.json")
+            require(sha(r)==b["receipt_sha256"] and sha(r.parent/"rows.jsonl")==b["rows_sha256"]
+                    and sha(r.parent/"binding.json")==rd["binding_sha256"]
+                    and sha(r.parent/"runtime.json")==rd["runtime_sha256"],"receipt binding")
+            require(binding["job"]["logical_class"]==e["logical_class"]
+                    and binding["job"]["algebra"]==e["algebra"] and binding["job"]["batch"]==i
+                    and binding["job"]["selectors_sha256"]==b["selectors_sha256"]
+                    and binding["attempt"] in (1,2),"batch scope")
+            rows=(r.parent/"rows.jsonl").read_bytes()
         require(b["receipt_sha256"] not in receipts,"duplicate receipt");receipts.add(b["receipt_sha256"])
-        rows=(r.parent/"rows.jsonl").read_bytes()
         require(len(rows.splitlines())==b["count"],"row count");joined.append(rows)
     require(len(seen)==347 and len(receipts)==22 and b"".join(joined)==(folder/"joined.jsonl").read_bytes()
             and sha(folder/"joined.jsonl")==e["rows_sha256"],"joined coverage")
@@ -81,7 +101,10 @@ def audit_authority(f,runner):
             and sem["selector_count"]==347 and sem["logical_class"]==e["logical_class"] and sem["algebra"]==e["algebra"],"semantic scope")
     require(all(e[x] is False for x in ("quality_exposed","independent_execution_attested","independent_scoring_performed","certification","campaign_admission"))
             and all(sem[x] is False for x in ("quality_exposed","independent_scoring_performed","corrections_fixed","matched_comparison_performed")),"claim boundary")
-    for c in f.parent.glob("batch-*/attempt-*/candidate.json"):
+    runtime_paths=(list(f.parent.glob("batch-*.runtime.json")) if (e["algebra"],e["logical_class"]) in COLAB_PAIRS
+                   else list(f.parent.glob("batch-*/attempt-*/candidate.json")))
+    if (e["algebra"],e["logical_class"]) in COLAB_PAIRS:require(len(runtime_paths)==22,"provider runtime roster")
+    for c in runtime_paths:
         r=read(c)
         require(r["returncode"]==0 and r["preflight_available_bytes"]>=s.c.CAP+s.c.RESERVE
                 and s.c.RESERVE<=r["minimum_available_bytes"]<=r["preflight_available_bytes"]
