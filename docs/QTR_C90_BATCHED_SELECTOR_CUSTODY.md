@@ -143,3 +143,28 @@ No bulk work may start merely because this projection exists. Resource
 and lease preflight, external provider authorization, incremental
 custody transfer and independent readback remain mandatory. Colab
 high-RAM CPU is default per AGENTS.md; external fallback is governed.
+
+### Deterministic routine admission liveness
+
+The 2026-11-30 admission stall left two complete classes idle for over 22
+hours despite available computation and delegated review authority. Routine
+continuous C90 engineering admissions now have an executable local route:
+`ci/qtr_c90_admission_liveness.py`. It is separate from the pinned evaluator
+closure and consumes complete class receipts, never provisional rows.
+Distinct read-only machine Adversary (coverage, receipts and byte join) and
+Referee (frozen authority, semantic evidence, resource and claim limits)
+passes bind their exact runner/tree/base and material evidence digests.
+The original frozen validator is replayed before any admission proposal.
+
+The controller reserves a single local writer lock, preserves a durable
+intent, opens at most one metadata-only admission PR (up to two complete
+classes), enables exact-head protected merge, and checks the admitted
+hashes on protected main. A heartbeat does not advance its progress clock.
+Stalled/failed checks, changed evidence, and competing admission PRs are
+explicit exception states, not completion. The six existing admission
+entries are pinned; all additional entries must carry the structured
+review records checked by the existing required validation job. No
+independent execution, scientific promotion, certification, or new
+resource authorization is implied. Agents must not compete with this
+writer; actual governance/evidence exceptions retain their normal review
+route. No new background numerical worker is created by this controller.
