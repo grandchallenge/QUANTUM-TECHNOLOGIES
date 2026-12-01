@@ -7,6 +7,8 @@ REPO="grandchallenge/QUANTUM-TECHNOLOGIES"
 INDEX="evidence/QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
 DIR="evidence/c90-continuous-admissions"
 PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
+PARALLEL_PIN="2f78b78936bd5f97f4239ce947d26075777d56e7"
+ALLOWED_PINS=(PIN,PARALLEL_PIN)
 ALG="sum_product_bsc_p_0_1"
 def require(ok,msg):
     if not ok:raise ValueError(msg)
@@ -71,7 +73,7 @@ def audit_authority(f,runner):
     import qtr_c90_continuous as s
     e=read(f);sem=read(f.parent/"semantic.json")
     require(e["record_type"]=="QTR_C90_CONTINUOUS_COMPLETION/1" and e["authority"]==s.AUTH
-            and e["protected_head"]==PIN and e["source_head"]==s.b.HEAD
+            and e["protected_head"] in ALLOWED_PINS and e["source_head"]==s.b.HEAD
             and e["activation_head"]==s.b.ACTIVATION and e["selectors"]==347 and e["verified_batches"]==22
             and e["evaluator_sha256"]==s.c.BINARY_SHA and e["native_graph_sha256"]==s.b.GRAPHS[e["algebra"]][1],"frozen authority")
     require(sha(f.parent/"semantic.json")==e["semantic_receipt_sha256"]
@@ -87,7 +89,9 @@ def audit_authority(f,runner):
     return ["frozen source/binary/graph and authorized scope","semantic receipt","resource limits","no scientific promotion or independent attestation"]
 def audit(f,runner,d,w,base):
     before=sha(f);e=read(f)
-    require(git(runner,"rev-parse","HEAD")==PIN,"original runner identity")
+    runner_pin=git(runner,"rev-parse","HEAD")
+    require(runner_pin in ALLOWED_PINS,"protected runner identity")
+    git(ROOT,"merge-base","--is-ancestor",runner_pin,base)
     out=run([sys.executable,str(runner/"scripts/qtr_c90_continuous.py"),"--evidence",str(d),"--work",str(w),
              "--solve",str(d/"lease-deploy/mathsolve"),"--verify-class",e["algebra"],str(e["logical_class"])],timeout=120)
     require(f"CLASS_REPLAY_VERIFIED {e['algebra']} {e['logical_class']} 347 {before}".encode() in out,"exact replay absent")
@@ -97,9 +101,9 @@ def audit(f,runner,d,w,base):
     for role,criteria in roles:
         records.append(dict(schema_version="1.0.0",work_class="substantive",effects=["material_result"],
           reviewer_system_id="GCL-QTR-DETERMINISTIC-ADMISSION/1",logical_pass_id=digest(f"{role}:{before}:{base}".encode()),
-          role=role,mode="non_authoring_read_only",subject=dict(repository=REPO,commit=PIN,
+          role=role,mode="non_authoring_read_only",subject=dict(repository=REPO,commit=runner_pin,
           tree=git(runner,"rev-parse","HEAD^{tree}"),base_commit=base,
-          dependency_closure_sha256=digest(git(runner,"ls-tree","-r",PIN,"scripts","reference","execution").encode()),
+          dependency_closure_sha256=digest(git(runner,"ls-tree","-r",runner_pin,"scripts","reference","execution").encode()),
           material_evidence_sha256=before),criteria=criteria,finding="approved",
           evidence=["completion-sha256:"+before,"semantic-sha256:"+e["semantic_receipt_sha256"],"rows-sha256:"+e["rows_sha256"]],
           unresolved_obligations=[],reserved_authority_ref=None,authority_claims={"human_authorized":False,"mathcert_certified":False}))
@@ -136,7 +140,7 @@ def validate_new_reviews(e):
                 and r["mode"]=="non_authoring_read_only" and r["finding"]=="approved"
                 and r["unresolved_obligations"]==[] and r["reserved_authority_ref"] is None
                 and r["authority_claims"]=={"human_authorized":False,"mathcert_certified":False},"review authority")
-        require(t["repository"]==REPO and t["commit"]==PIN and t["material_evidence_sha256"]==subject
+        require(t["repository"]==REPO and t["commit"] in ALLOWED_PINS and t["material_evidence_sha256"]==subject
                 and re.fullmatch(r"[0-9a-f]{40}",t["tree"]) and re.fullmatch(r"[0-9a-f]{40}",t["base_commit"])
                 and re.fullmatch(r"[0-9a-f]{64}",t["dependency_closure_sha256"]),"review subject")
         require(r["logical_pass_id"]==digest(f"{role}:{subject}:{t['base_commit']}".encode()),"logical pass identity")
@@ -365,7 +369,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+PIN,"pinned runner checkout")
+    require(x.runner.name=="continuous-protected-"+PARALLEL_PIN and git(x.runner,"rev-parse","HEAD")==PARALLEL_PIN,"pinned parallel runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")

@@ -4,6 +4,40 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import qtr_c90_continuous as s
 import qtr_c90_live_dashboard as dash
 class ContinuousTests(unittest.TestCase):
+    def test_pair_memory_budget(self):
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,2),2)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP-1,2),1)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,1),1)
+    def test_two_distinct_batch_workers(self):
+        from unittest.mock import patch
+        from threading import Barrier, Lock, RLock, local
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);x=s.Supervisor.__new__(s.Supervisor)
+            x.d=x.w=x.root=root;x.workers=2;x.mutex=RLock();x.lane=local();x.lanes={}
+            x.status={k:0 for k in ("durable_local_rows","durable_runtime_seconds","verified_new_rows","runtime_seconds")}
+            a="sum_product_bsc_p_0_1";k=11;folder=root/a/"class-011"
+            folder.mkdir(parents=True)
+            evaluator=root/"eval-compact";graph=root/"graphs"/f"compiled-{a}.qtrbin"
+            evaluator.write_bytes(b"x");graph.parent.mkdir();graph.write_bytes(b"y")
+            entries=[]
+            for i in range(22):
+                sel=folder/f"batch-{i:03d}.selectors.txt";sel.write_text(f"{i} 0\n")
+                entries.append(dict(selector_file=sel.name,count=min(16,347-16*i),selector_sha256=s.c.digest(sel)))
+            gate=Barrier(2,timeout=3);seen=[];lock=Lock()
+            def fake_execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds):
+                with lock:seen.append(i)
+                gate.wait()
+                out=folder/f"batch-{i:03d}";out.mkdir()
+                return out,dict(finished_epoch=5,started_epoch=0),True
+            def digest(p):
+                if p==evaluator:return s.c.BINARY_SHA
+                if p==graph:return s.b.GRAPHS[a][1]
+                return hashlib.sha256(p.read_bytes()).hexdigest()
+            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+2*s.c.CAP):
+                x.process_class(a,k,())
+                complete.assert_called_once()
+            self.assertEqual(sorted(seen),list(range(22)))
+            self.assertEqual(x.status["verified_new_rows"],347)
     def test_priority_and_exclusion(self):
         x={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=s.key(a,k))
               for a in s.PREFIX for k in range(1,4)]}
