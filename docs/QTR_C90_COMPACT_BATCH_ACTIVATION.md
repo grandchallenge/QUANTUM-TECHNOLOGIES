@@ -191,3 +191,23 @@ complete unadmitted classes; it automatically resumes after protected
 admission readback. Use --verify-class ALGEBRA CLASS for a read-only replay
 of a completed class; no new computation. No independent execution attestation,
 scientific scoring, certification, or campaign promotion is implied.
+
+### Two-worker CHAD upgrade
+
+Human Steward continuation in docket comment 7328180090 permits two CHAD
+workers followed by additional Colab workers. This first upgrade authorizes
+exactly two disjoint batches of one class under the same supervisor and
+inherited global locks. Before allocating two batches require available
+RAM >= 8 GiB + 2 x 3 GiB; otherwise use a single worker, with the existing
+11 GiB launch threshold. Each child remains nice-10 and independently
+sampled against the original 3 GiB cap and shared 8 GiB host reserve.
+A class is not completed until all 22 batch receipts are verified in order.
+The two workers share the immutable graph and evaluator, not output paths.
+Protected GitHub readbacks are serialized. No second scheduler or queue.
+Old receipts are accepted only from the exact previously protected release
+2b7e687d0111a15709d3b35195d9399acf912d8a or the new protected execution pin.
+Do not discard, rewrite or replay valid old batches during upgrade.
+The admission-controller review pins are explicitly updated in the same
+protected PR. Keep the existing two-complete-class backlog limit.
+The existing external-session exclusion remains in force until disjoint
+Colab allocation and provider custody/admission are integrated separately.

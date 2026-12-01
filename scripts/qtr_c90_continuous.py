@@ -2,6 +2,9 @@
 """CHAD rolling C90 executor. Durable local evidence; protected admission separately."""
 import argparse, fcntl, json, os, pathlib, re, shutil, signal, subprocess as sp, time, uuid
 from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
+from functools import wraps
+from threading import RLock, local as thread_local
 from datetime import datetime,timezone
 import qtr_c90_local_candidate as local
 c=local.compact;b=c.batches;P=pathlib.Path
@@ -14,6 +17,18 @@ REUSE={1348:("sum_product_bsc_p_0_1",2,2),1349:("soft_tropical_base_2",1,1),
        1350:("soft_tropical_base_2",1,2),1351:("min_plus_hamming",1,1),1352:("min_plus_hamming",1,2)}
 PREFIX={"sum_product_bsc_p_0_1":"SP","soft_tropical_base_2":"ST","min_plus_hamming":"MP"}
 BACKLOG=2
+LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
+
+def serialized(method):
+    @wraps(method)
+    def wrapped(self,*args,**kwargs):
+        with self.mutex:
+            return method(self,*args,**kwargs)
+    return wrapped
+
+def width(available,requested):
+    # Before allocating a pair, reserve the *sum* of both caps.
+    return 2 if requested==2 and available>=c.RESERVE+2*c.CAP else 1
 def check(ok,msg):c.check(ok,msg)
 def atomic(p,j):
     tmp=p.with_name(p.name+".tmp")
@@ -50,11 +65,13 @@ def receipt_check(out,j,sel):
     return r
 
 class Supervisor:
-    def __init__(self,d,w,solve):
+    def __init__(self,d,w,solve,workers=2):
         self.d=d;self.w=w;self.solve=solve;self.source=d/"frozen";self.root=w/"continuous"
         self.root.mkdir(mode=0o700,exist_ok=True)
-        self.head=c.githead(c.ROOT);self.index=None;self.remote=None
+        self.head=c.githead(c.ROOT);self.index=None;self.remote=None;self.anchor=None
         self.runid=uuid.uuid4().hex
+        check(workers in (1,2),"worker count")
+        self.workers=workers;self.mutex=RLock();self.lane=thread_local();self.lanes={}
         self.status={"record_type":"QTR_C90_LIVE_STATUS/1","run_id":self.runid,
                      "phase":"STARTING","class_id":None,"batch":None,"class_verified":0,
                      "batch_provisional":0,"workers":0,"admitted":4,"awaiting_admission":0,
@@ -64,9 +81,21 @@ class Supervisor:
             from gcl_commander.console_live import publish_event,STATE
             self.publisher=lambda msg:publish_event(STATE,"notice",self.runid,msg)
         except ImportError:self.publisher=None
+    @serialized
     def emit(self,phase,**fields):
         check((P("/mnt/gcl-lean-work")/"volume-id").read_text().strip()==local.VOLUME,"SSD identity lost")
-        self.status.update(phase=phase,updated_utc=utc(),**fields)
+        lane=getattr(self.lane,"batch",None)
+        if lane is not None:
+            self.lanes[lane]=dict(batch=lane,phase=phase,**{k:v for k,v in fields.items() if k!="batch"})
+            active=[v for v in self.lanes.values() if v["phase"]=="RUNNING"]
+            running=active[0] if active else self.lanes[lane]
+            self.status.update(phase="RUNNING" if active else phase,updated_utc=utc(),
+                workers=len(active),batch=running["batch"],batch_provisional=sum(v.get("batch_provisional",0) for v in active),
+                worker_rss_bytes=sum(v.get("worker_rss_bytes",0) for v in active),
+                active_batches=sorted(active,key=lambda v:v["batch"]),reason=fields.get("reason"))
+        else:
+            self.status.update(phase=phase,updated_utc=utc(),**fields)
+            self.status["active_batches"]=[]
         self.status.update(available_bytes=c.available(),workspace_free_bytes=shutil.disk_usage(self.w).free,
                            physical_free_bytes=shutil.disk_usage("/mnt/c").free,
                            worker_cap_bytes=c.CAP,host_reserve_bytes=c.RESERVE)
@@ -76,6 +105,7 @@ class Supervisor:
         if self.publisher:
             try:self.publisher(msg)
             except (OSError,ValueError):pass
+    @serialized
     def refresh(self):
         # Only subsequent protected admission metadata may change. A changed
         # execution closure requires a fresh protected deployment.
@@ -86,7 +116,17 @@ class Supervisor:
         paths=("AGENTS.md","scripts","reference","execution","governance","docs/QTR_C90_COMPACT_BATCH_ACTIVATION.md",
                "evidence/QTR-C90-RETAINED-CANDIDATE-INVENTORY-001.json","evidence/QTR-C90-CLASS001-ADMISSION-001.json",
                "evidence/QTR-C90-SOFT-CLASS0-ADMISSION-001.json","evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
-        check(not local.git(c.ROOT,"log","--first-parent","--format=%H",self.head+".."+h,"--",*paths).strip()
+        if self.anchor is None:
+            # The source pin is an exact protected-merged candidate; locate its
+            # first integration on main, not the topic branch's first parent.
+            if self.head==LEGACY_PIN:
+                self.anchor=self.head
+            else:
+                commits=local.git(c.ROOT,"rev-list","--first-parent","--reverse",self.head+"^.."+h).decode().split()
+                self.anchor=next((x for x in commits if sp.run(["git","-C",str(c.ROOT),"merge-base","--is-ancestor",self.head,x],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode==0),None)
+                check(self.anchor is not None,"execution pin not integrated into protected main")
+                check(not local.git(c.ROOT,"diff","--name-only",self.head,self.anchor,"--",*paths).strip(),"integrated execution closure differs")
+        check(not local.git(c.ROOT,"log","--first-parent","--format=%H",self.anchor+".."+h,"--",*paths).strip()
               and not local.git(c.ROOT,"diff","--name-only",self.head,h,"--",*paths).strip(),"protected execution closure changed")
         if h==self.remote:return
         import tempfile
@@ -106,6 +146,7 @@ class Supervisor:
             finally:b.CONTINUOUS_INDEX=orig
         self.remote=h;self.status["admitted"]=self.index["admitted"]
         self.status["protected_head"]=h
+    @serialized
     def census(self,a,k):
         sh=local.fetch_live(self.solve)
         jobs=json.loads(local.show(self.solve,sh,".gcl/worker_queue/JOBS.json"))["jobs"]
@@ -217,7 +258,7 @@ class Supervisor:
             if out.exists():
                 if (out/"runtime.json").exists():
                     r=receipt_check(out,j,sel)
-                    check(c.read(out/"binding.json")["protected_head"]==self.head,"runtime protected head drift")
+                    check(c.read(out/"binding.json")["protected_head"] in (LEGACY_PIN,self.head),"runtime protected head drift")
                     check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
                     return out,r,False
                 # Preserve every incomplete attempt. Lock inherited by worker
@@ -291,7 +332,7 @@ class Supervisor:
                 check(len(valid)==1,"missing or ambiguous completed batch")
                 out=valid[0];r=receipt_check(out,j,sel)
                 binding=c.read(out/"binding.json")
-                check(binding["protected_head"]==self.head and binding["attempt"]==int(out.name[-1]) and
+                check(binding["protected_head"] in (LEGACY_PIN,self.head) and binding["attempt"]==int(out.name[-1]) and
                       binding["retained_candidate_sha256"]==expected,"batch protected identity")
                 rows=out/"rows.jsonl";receipt=out/"candidate.json";candidate=c.read(receipt)
                 check(candidate["record_type"]=="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1" and
@@ -343,7 +384,7 @@ class Supervisor:
         entries,raw=self.collect(a,k,folder,m)
         p=folder/"completion.json";r=c.read(p)
         check(r["record_type"]=="QTR_C90_CONTINUOUS_COMPLETION/1" and r["authority"]==AUTH and
-              r["protected_head"]==self.head and r["source_head"]==b.HEAD and r["activation_head"]==b.ACTIVATION and
+              r["protected_head"] in (LEGACY_PIN,self.head) and r["source_head"]==b.HEAD and r["activation_head"]==b.ACTIVATION and
               r["algebra"]==a and r["logical_class"]==k and r["selectors"]==347 and r["verified_batches"]==22 and
               r["batch_evidence"]==entries and r["evaluator_sha256"]==c.BINARY_SHA and r["native_graph_sha256"]==b.GRAPHS[a][1] and
               r["semantic_validation_status"]=="C90_ACTIVATED_SELECTOR_SHARD_EVALUATED" and
@@ -366,27 +407,44 @@ class Supervisor:
         check(c.digest(evaluator)==c.BINARY_SHA and c.digest(graph)==b.GRAPHS[a][1],"qualified graph or binary changed")
         identity=[c.file_identity(x) for x in (evaluator,graph)]
         count=0
-        for i,e in enumerate(m["entries"]):
-            sel=folder/e["selector_file"]
-            j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
-            exact_scope(j,a,k,i,sel)
-            reuse,expected=self.old_candidate(a,k,i,sel,j)
-            if reuse:
-                count+=j["count"];self.emit("REUSED",class_verified=count,batch=i,batch_provisional=0,workers=0)
-                continue
-            out,r,new=self.execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds)
-            self.emit("VERIFYING",workers=0,batch=i,batch_provisional=j["count"])
-            sh=self.census(a,k)
-            first=not (out/"candidate.json").exists()
-            self.candidate(out,j,sel,r,sh)
-            if first:
-                self.status["durable_local_rows"]+=j["count"]
-                self.status["durable_runtime_seconds"]+=r["finished_epoch"]-r["started_epoch"]
-            count+=j["count"]
-            if new:
-                self.status["verified_new_rows"]+=j["count"]
-                self.status["runtime_seconds"]+=r["finished_epoch"]-r["started_epoch"]
-            self.emit("BATCH_VERIFIED",class_verified=count,batch=i,batch_provisional=0,workers=0,reason=None)
+        def batch(i,e):
+            self.lane.batch=i
+            try:
+                sel=folder/e["selector_file"]
+                j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
+                exact_scope(j,a,k,i,sel)
+                reuse,expected=self.old_candidate(a,k,i,sel,j)
+                if reuse:return j["count"],0,0,False
+                out,r,new=self.execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds)
+                self.emit("VERIFYING",workers=0,batch=i,batch_provisional=j["count"])
+                sh=self.census(a,k)
+                first=not (out/"candidate.json").exists()
+                self.candidate(out,j,sel,r,sh)
+                return j["count"],r["finished_epoch"]-r["started_epoch"],int(first),new
+            finally:
+                self.emit("BATCH_SETTLED",workers=0,batch=i,batch_provisional=0)
+                del self.lane.batch
+        # Only the coordinator allocates work; each batch is exclusive and
+        # both futures settle before moving to another group or class.
+        i=0
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            while i<len(m["entries"]):
+                self.resource_wait()
+                n=min(width(c.available(),self.workers),len(m["entries"])-i)
+                with self.mutex:self.lanes.clear()
+                futures=[pool.submit(batch,j,m["entries"][j]) for j in range(i,i+n)]
+                for future in futures:
+                    rows,seconds,first,new=future.result()
+                    count+=rows
+                    with self.mutex:
+                        if first:
+                            self.status["durable_local_rows"]+=rows
+                            self.status["durable_runtime_seconds"]+=seconds
+                        if new:
+                            self.status["verified_new_rows"]+=rows
+                            self.status["runtime_seconds"]+=seconds
+                self.emit("BATCH_VERIFIED",class_verified=count,batch=i+n-1,batch_provisional=0,workers=0,reason=None)
+                i+=n
         self.complete(a,k,folder,m,self.census(a,k))
     def inventory(self):
         complete=set();blocked=set();durable=0;seconds=0
@@ -401,7 +459,7 @@ class Supervisor:
                            durable_local_rows=durable,durable_runtime_seconds=seconds,remaining_classes=len(pending))
         return complete,blocked
     def loop(self):
-        local.disk_guard(self.w);c.current_main(self.head);c.profile()
+        local.disk_guard(self.w);self.refresh();c.profile()
         check(not local.git(c.ROOT,"status","--porcelain","--untracked-files=no").strip(),"modified runner")
         with ExitStack() as stack:
             locks=[]
@@ -441,8 +499,9 @@ class Supervisor:
 def main():
     p=argparse.ArgumentParser()
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
+    p.add_argument("--workers",type=int,choices=(1,2),default=2)
     p.add_argument("--verify-class",nargs=2,metavar=("ALGEBRA","CLASS"))
-    a=p.parse_args();s=Supervisor(a.evidence,a.work,a.solve)
+    a=p.parse_args();s=Supervisor(a.evidence,a.work,a.solve,a.workers)
     if a.verify_class:
         alg,k=a.verify_class;k=int(k);check(alg in b.GRAPHS and 0<=k<256,"verify class scope")
         s.refresh();s.verify_complete(alg,k)
