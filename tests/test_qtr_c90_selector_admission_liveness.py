@@ -1,0 +1,52 @@
+"""Deterministic admission-controller invariants; no GitHub writes in CI."""
+import importlib.util,json,pathlib,tempfile,unittest
+from unittest.mock import patch
+P=pathlib.Path
+spec=importlib.util.spec_from_file_location("admission_liveness",P(__file__).resolve().parents[1]/"ci/qtr_c90_admission_liveness.py")
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+class AdmissionLivenessTest(unittest.TestCase):
+    def test_pending_excludes_protected_admission(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=P(d);a=m.ALG
+            for k in (4,5):
+                f=p/a/f"class-{k:03d}"/"completion.json"
+                f.parent.mkdir(parents=True);f.write_text(json.dumps(dict(algebra=a,logical_class=k)))
+            index={"entries":[dict(algebra=a,logical_class=4)]}
+            self.assertEqual([(a,k) for _,a,k,_ in m.pending(index,p)],[(a,5)])
+    def test_heartbeat_cannot_claim_progress(self):
+        with tempfile.TemporaryDirectory() as d:
+            x=m.Controller.__new__(m.Controller);x.status=P(d)/"status.json"
+            with patch.object(m,"now",side_effect=["2026-12-01T11:00:00+00:00","2026-12-01T11:00:00+00:00","2026-12-01T11:20:00+00:00","2026-12-01T11:30:00+00:00","2026-12-01T11:30:00+00:00"]):
+                x.emit("PR_CREATED",progress_token="pr:1")
+                before=m.read(x.status)
+                x.emit("PROTECTED_CHECKS",progress_token="pr:1")
+                after=m.read(x.status)
+                self.assertEqual(before["last_progress_utc"],after["last_progress_utc"])
+                self.assertNotEqual(before["updated_utc"],after["updated_utc"])
+                x.emit("ADMITTED",progress_token="merged:abc")
+                self.assertNotEqual(after["last_progress_utc"],m.read(x.status)["last_progress_utc"])
+    def test_proposal_requires_distinct_exact_reviews(self):
+        index={"entries":[]}
+        e=dict(algebra=m.ALG,logical_class=6,quality_exposed=False)
+        passes=[dict(role=r,logical_pass_id=r,mode="non_authoring_read_only",finding="approved",
+                     unresolved_obligations=[],subject={"material_evidence_sha256":"a"*64})
+                for r in ("Adversary","Referee")]
+        files=m.proposed(index,[(e,passes)])
+        self.assertEqual(len(json.loads(files[m.INDEX])["entries"]),1)
+        with self.assertRaises(ValueError):m.proposed(index,[(e,passes[:1])])
+        passes[1]["subject"]["material_evidence_sha256"]="b"*64
+        with self.assertRaises(ValueError):m.proposed(index,[(e,passes)])
+    def test_adversary_rejects_incomplete_roster(self):
+        with tempfile.TemporaryDirectory() as d:
+            f=P(d)/"completion.json";f.write_text(json.dumps({"batch_evidence":[{"batch":0}]}))
+            with self.assertRaisesRegex(ValueError,"batch roster"):m.audit_coverage(f)
+    def test_competing_admission_not_duplicated(self):
+        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(".")
+        x.active=P("/nonexistent");x.intent=P("/nonexistent")
+        with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=[(1,m.ALG,6,P("receipt"))]),patch.object(m,"open_admissions",return_value=[dict(number=3,headRefName="manual")]),patch.object(x,"emit") as event,patch.object(x,"publish") as publish:
+            x.cycle();publish.assert_not_called()
+            event.assert_called_once_with("EXISTING_ADMISSION_PR",prs=[3],pending=1)
+    def test_protected_index_requires_real_structured_review_records(self):
+        root=P(__file__).resolve().parents[1]
+        self.assertGreaterEqual(m.validate_protected_index(root),6)
+        with self.assertRaises((KeyError,ValueError)):m.validate_new_reviews({"review":"NON_AUTHORING_READ_ONLY_ADVERSARY_AND_REFEREE_PASS"})
