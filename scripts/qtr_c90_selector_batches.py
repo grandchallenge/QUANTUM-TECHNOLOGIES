@@ -155,6 +155,14 @@ PREVIOUS_ADMITTED = {
     ("min_plus_hamming", 0): "d186b8392bbfb6aedf03ddb9cc1474486c7b4a4090da739a7e6f6e2c3b0250cc",
 }
 CONTINUOUS_INDEX = ADMISSION_FILE.parent / "QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
+# Explicit, disjoint initial external allocations. No other class may be
+# claimed by a Colab lane without protected roster extension.
+COLAB_LANES = {
+    ("soft_tropical_base_2",2): "gcl-qtr-soft-002-20261201",
+    ("min_plus_hamming",2): "gcl-qtr-min-002-20261201",
+}
+def class_provenance(a,k):
+    return "COLAB_PROVIDER_CUSTODY" if (a,k) in COLAB_LANES else "CHAD_LOCAL_OS_ONLY"
 def continuous_admissions(index, done):
     """Read only protected, explicitly admitted, hash-bound class receipts."""
     import re
@@ -180,7 +188,7 @@ def continuous_admissions(index, done):
         assert all(e[x] is False for x in ("quality_exposed","certification","independent_execution_attested","independent_scoring_performed","campaign_admission"))
         assert [b["batch"] for b in e["batch_evidence"]]==list(range(22))
         for i,b in enumerate(e["batch_evidence"]):
-            assert b["count"]==min(16,347-16*i) and b["provenance"]=="CHAD_LOCAL_OS_ONLY"
+            assert b["count"]==min(16,347-16*i) and b["provenance"]==class_provenance(a,k)
             assert all(re.fullmatch(r"[0-9a-f]{64}",b[x]) for x in ("rows_sha256","selectors_sha256","receipt_sha256"))
         assert re.fullmatch(r"[0-9a-f]{64}",e["rows_sha256"])
         assert re.fullmatch(r"[0-9a-f]{64}",e["semantic_receipt_sha256"])

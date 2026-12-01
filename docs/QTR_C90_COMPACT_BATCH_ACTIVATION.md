@@ -211,3 +211,17 @@ The admission-controller review pins are explicitly updated in the same
 protected PR. Keep the existing two-complete-class backlog limit.
 The existing external-session exclusion remains in force until disjoint
 Colab allocation and provider custody/admission are integrated separately.
+
+### Bounded hybrid execution allocation (2026-12-01)
+
+The continuous local supervisor retains two CHAD lanes, subject to the same
+memory reserve and individual worker cap. Reserve soft-tropical class 002 and
+min-plus class 002 exclusively for one owned CPU Colab session each. Use existing
+compute units only; do not purchase capacity. Each session has a bounded lease,
+verified staged artifacts, one compact worker, immutable batch receipts and a
+confirmed release. The two remote classes are excluded from local scheduling.
+Provider receipts are independently replayed by the existing deterministic
+engineering-admission controller with explicit COLAB_PROVIDER_CUSTODY provenance.
+No scientific promotion or independent execution attestation is implied.
+The initial remote allocation is bounded to those two classes, not unlimited
+remote replenishment. Release on terminal failure; preserve all verified batches.

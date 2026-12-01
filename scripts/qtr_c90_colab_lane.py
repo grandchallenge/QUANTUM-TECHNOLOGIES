@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""One bounded, protected Colab class allocation; existing compact worker."""
+import argparse, fcntl, hashlib, os, pathlib, re, subprocess as sp, sys, tempfile, time, uuid
+import qtr_c90_continuous as s
+c=s.c;b=s.b;P=pathlib.Path;ROOT=c.ROOT
+ARTIFACTS={
+ "soft_tropical_base_2":(10442242798,"c4fa41b35ad5e88e4e58ca9816c78dd296d170a5d86cf9087c51b4fdcce138e8"),
+ "min_plus_hamming":(10442143252,"6b9c94bd62cd4b3818396bc2c48b66cfe63958d37ce8d5ab2b846d0fb701d38f")}
+REMOTE="/content/gcl-c90-lane"
+FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
+TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
+ "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
+ "reference/qtr_c90_native_eval_compact_refs_candidate.cpp",
+ "evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
+def check(ok,msg):c.check(ok,msg)
+def cli(*args,timeout=60):
+    # Serialize native CLI state-file operations, not the remote computation.
+    fd=os.open(P("/tmp")/f"gcl-qtr-colab-cli-{os.getuid()}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        return sp.check_output(["colab",*args],stderr=sp.STDOUT,timeout=timeout,text=True)
+    finally:os.close(fd)
+def identity(text,name):
+    m=re.findall(r"^\["+re.escape(name)+r"\] (\S+) \| Hardware: CPU \| Shape: (High-RAM|Standard) \|",text,re.M)
+    check(len(m)==1,"exact CPU provider identity unavailable")
+    return m[0][0]
+def copy_exact(dst,src):
+    if dst.exists():check(c.digest(dst)==c.digest(src),"retained artifact differs")
+    else:b.commit(dst,src.read_bytes())
+def owned(name,pid):
+    text=cli("status","-s",name,timeout=30)
+    check(identity(text,name)==pid,"provider ownership changed")
+    return text
+def prepare_manifest(d):
+    folder=d/"hybrid-external-jobs"
+    if not folder.exists():
+        source=d/"frozen-orchestration.tar.gz"
+        check(c.digest(source)=="af6d5fc7962937673d3eb29d123e9eee3c7621f7bf768c9a3dceb4e71e5d804d","source archive identity")
+        c.external.materialize(argparse.Namespace(provider_class="hosted_session",adapter="gcl-colab-cli-v0.7.4",
+                    source_payload_sha256=c.digest(source),parallelism=2,output=folder))
+    m=c.read(folder/"MANIFEST.json")
+    c.external.validate_manifest_against_profile(m,c.external.load_json(c.external.PROFILE_PATH))
+    check(m["operational_parameters"]["parallelism_ceiling"]==2 and m["provider"]["class"]=="hosted_session"
+          and m["provider"]["adapter"]=="gcl-colab-cli-v0.7.4","provider manifest scope")
+    return folder
+class Lane:
+    def __init__(self,args):
+        self.d=args.evidence;self.w=args.work;self.a=args.algebra;self.k=args.logical_class
+        check((self.a,self.k) in b.COLAB_LANES,"unallocated class")
+        self.name=b.COLAB_LANES[self.a,self.k]
+        self.sup=s.Supervisor(self.d,self.w,args.solve,2);self.root=self.sup.root
+        self.folder=self.root/self.a/f"class-{self.k:03d}"
+        self.folder.parent.mkdir(mode=0o700,exist_ok=True)
+        self.pid=None;self.deadline=0;self.attempt=args.attempt;self.rows=0
+        self.status=self.root/f"colab-lane-{self.a}.json";self.stage=None
+    def emit(self,phase,**kw):
+        s.atomic(self.status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",class_id=s.key(self.a,self.k),
+             session=self.name,provider_id=self.pid,phase=phase,verified_rows=self.rows,updated_utc=s.utc(),**kw))
+        print(phase,self.name,self.rows,flush=True)
+    def guard(self):
+        check(time.time()<self.deadline,"provider lease deadline")
+        return owned(self.name,self.pid)
+    def exec(self,code,base,timeout=90):
+        self.guard();f=base/f"remote-{uuid.uuid4().hex}.py";f.write_text(code)
+        return cli("exec","-s",self.name,"-f",str(f),"--timeout",str(timeout),timeout=timeout+25)
+    def transfer(self,verb,src,dst):
+        for i in range(3):
+            self.guard()
+            target=P(dst).with_name(P(dst).name+f".try-{i}") if verb=="download" else dst
+            try:
+                cli(verb,"-s",self.name,str(src),str(target),timeout=150)
+                if verb=="download":
+                    check(P(target).is_file(),"download missing");os.replace(target,dst)
+                return
+            except (sp.SubprocessError,OSError):
+                if i==2:raise
+                time.sleep(3)
+    def allocate(self):
+        check(f"[{self.name}]" not in cli("sessions"),"existing provider requires reconciliation")
+        usage=cli("usage");match=re.search(r"Current balance: ([0-9.]+) compute units",usage)
+        check(match and float(match[1])>0,"no existing compute units")
+        self.emit("ALLOCATING")
+        try:(self.stage/"allocation.log").write_text(cli("new","--high-mem","-s",self.name,timeout=120))
+        except (sp.SubprocessError,OSError) as e:
+            (self.stage/"allocation.log").write_text(str(getattr(e,"output",None) or type(e).__name__))
+        text=cli("status","-s",self.name,timeout=30)
+        self.pid=identity(text,self.name);self.deadline=int(time.time())+4*3600
+        (self.stage/"allocation.txt").write_text(text);self.emit("ALLOCATED")
+        usage=cli("usage");(self.stage/"usage.txt").write_text(usage)
+        balance=re.search(r"Current balance: ([0-9.]+) compute units",usage)
+        rate=re.search(r"Usage rate: ([0-9.]+)/hr",usage)
+        check(balance and rate,"compute budget readback")
+        if float(rate[1])>0:
+            self.deadline=min(self.deadline,int(time.time()+3600*float(balance[1])/float(rate[1])*0.8))
+        check(self.deadline-time.time()>1800,"insufficient compute budget")
+    def stage_inputs(self):
+        aid,sha=ARTIFACTS[self.a];archive=self.d.parent.parent/"2026-11-19"/f"{aid}.zip"
+        graph=self.w/"graphs"/f"compiled-{self.a}.qtrbin";exe=self.w/"eval-compact"
+        check(c.digest(archive)==sha and c.digest(graph)==b.GRAPHS[self.a][1] and c.digest(exe)==c.BINARY_SHA,"input identities")
+        transport=self.stage/"transport.tar.gz"
+        with transport.open("xb") as f:
+            sp.run(["git","-C",str(ROOT),"archive","--format=tar.gz",self.sup.head,*TRANSPORT],stdout=f,check=True)
+        out=self.exec(f"""from pathlib import Path
+import platform,shutil
+p=Path({REMOTE!r});p.mkdir(mode=0o700);(p/'parts').mkdir(mode=0o700)
+assert platform.machine()=='x86_64'
+assert int(next(x for x in Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:')).split()[1])*1024 >= {c.RESERVE+c.CAP}
+assert shutil.disk_usage(p).free >= 8*1024**3
+print('STAGE_PREFLIGHT_PASS')
+""",self.stage)
+        check("STAGE_PREFLIGHT_PASS" in out,"provider preflight");self.emit("STAGING")
+        for f,n in ((exe,"eval-compact"),(transport,"transport.tar.gz"),(P("/usr/bin/time"),"gnu-time")):
+            self.transfer("upload",f,REMOTE+"/"+n)
+        sums=[]
+        with archive.open("rb") as stream:
+            for i,data in enumerate(iter(lambda:stream.read(32*2**20),b"")):
+                name=f"part-{i:03d}";p=self.stage/name;p.write_bytes(data);sums.append((name,c.digest(p)))
+                self.transfer("upload",p,REMOTE+"/parts/"+name);p.unlink()
+        out=self.exec(f"""from pathlib import Path
+import hashlib,os,shutil,tarfile,zipfile
+p=Path({REMOTE!r})
+def h(f):
+ with f.open('rb') as t:return hashlib.file_digest(t,'sha256').hexdigest()
+assert h(p/'eval-compact')=={c.BINARY_SHA!r}
+assert h(p/'transport.tar.gz')=={c.digest(transport)!r}
+(p/'eval-compact').chmod(0o700)
+t=Path('/usr/bin/time')
+assert h(p/'gnu-time')=={c.digest(P('/usr/bin/time'))!r}
+if not t.exists():shutil.copyfile(p/'gnu-time',t);t.chmod(0o755)
+assert h(t)==h(p/'gnu-time')
+with (p/'graph.zip').open('xb') as out:
+ for name,sha in {sums!r}:
+  f=p/'parts'/name;assert h(f)==sha
+  with f.open('rb') as t:shutil.copyfileobj(t,out)
+assert h(p/'graph.zip')=={sha!r}
+g=p/{graph.name!r}
+with zipfile.ZipFile(p/'graph.zip') as z:
+ with z.open(g.name) as src,g.open('xb') as dst:shutil.copyfileobj(src,dst)
+assert h(g)=={b.GRAPHS[self.a][1]!r};g.chmod(0o400)
+r=p/'transport';r.mkdir(mode=0o700)
+with tarfile.open(p/'transport.tar.gz') as t:t.extractall(r,filter='data')
+for f in [g,p/'graph.zip',*sorted((p/'parts').glob('part-*'))]:
+ with f.open('rb') as t:os.posix_fadvise(t.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+assert int(next(x for x in Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:')).split()[1])*1024 >= {c.RESERVE+c.CAP}
+print('STAGED_HASHES_AND_MEMORY_PASS')
+""",self.stage,timeout=420)
+        check("STAGED_HASHES_AND_MEMORY_PASS" in out,"post-stage guard");self.emit("STAGED")
+    def bind(self,i,q,manifest,readback):
+        self.sup.refresh();head=self.sup.remote;self.sup.census(self.a,self.k)
+        job=manifest/"jobs"/f"{self.a}__class-{self.k:03d}.json";m=manifest/"MANIFEST.json"
+        lease=dict(record_type="QTR_C90_PROVIDER_BATCH_LEASE/1",manifest_sha256=c.digest(m),
+            work_unit_id=c.read(job)["work_unit_id"],batch=i,provider_class="hosted_session",adapter="gcl-colab-cli-v0.7.4",
+            provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=1,
+            repository_write_credentials=False,not_before_epoch=int(time.time()),deadline_epoch=self.deadline,
+            provider_readback_sha256=c.digest(readback))
+        c.write(q/"lease.json",lease)
+        with tempfile.TemporaryDirectory(dir=self.stage) as td:
+            wt=P(td)/"checkout";s.local.git(ROOT,"worktree","add","--detach",str(wt),head)
+            try:
+                sp.run([sys.executable,str(wt/"scripts/qtr_c90_compact_batch.py"),"bind",
+                    "--folder",str(self.folder),"--batch",str(i),"--source",str(self.sup.source),
+                    "--manifest",str(m),"--job",str(job),"--lease",str(q/"lease.json"),
+                    "--readback",str(readback),"--protected-head",head,"--output",str(q/"binding.json")],
+                    check=True,timeout=150)
+            finally:s.local.git(ROOT,"worktree","remove","--force",str(wt))
+        return c.digest(q/"binding.json")
+    def accept(self,i,q,m):
+        self.sup.refresh();self.sup.census(self.a,self.k)
+        stem=self.folder/f"batch-{i:03d}";bound=c.load_binding(q/"binding.json",c.digest(q/"binding.json"))
+        s.local.git(ROOT,"merge-base","--is-ancestor",bound["protected_head"],self.sup.remote)
+        check(not s.local.git(ROOT,"diff","--name-only",self.sup.head,bound["protected_head"],"--","scripts","reference","execution").strip(),"binding closure drift")
+        c.verify_returned(bound,c.digest(q/"binding.json"),stem.with_suffix(".selectors.txt"),
+                   q/"rows.jsonl",q/"time.txt",q/"stderr.txt",q/"runtime.json")
+        for name in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt"):
+            copy_exact(stem.with_suffix("."+name),q/name)
+        receipt=stem.with_suffix(".verified.json")
+        if not receipt.exists():
+            b.verify(self.folder,i,self.w/"eval-compact",self.w/"graphs"/f"compiled-{self.a}.qtrbin",
+                      compact_binding_sha=c.digest(q/"binding.json"),compact_runtime_sha=c.digest(q/"runtime.json"))
+        self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i])
+    def batch(self,i,m,manifest):
+        stem=self.folder/f"batch-{i:03d}"
+        if stem.with_suffix(".verified.json").exists():
+            self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i]);return
+        q=self.stage/f"batch-{i:03d}";q.mkdir(mode=0o700)
+        (q/"provider-readback.txt").write_text(self.guard())
+        for attempt in range(3):
+            binding_dir=q/f"bind-{attempt}";binding_dir.mkdir(mode=0o700)
+            readback=binding_dir/"provider-readback.txt";readback.write_text(self.guard())
+            try:
+                bs=self.bind(i,binding_dir,manifest,readback)
+                for n in ("binding.json","lease.json","provider-readback.txt"):
+                    if n=="provider-readback.txt":os.replace(binding_dir/n,q/n)
+                    else:copy_exact(q/n,binding_dir/n)
+                break
+            except (sp.SubprocessError,OSError,ValueError):
+                if attempt==2:raise
+                time.sleep(3)
+        rp=f"{REMOTE}/batch-{i:03d}"
+        out=self.exec(f"from pathlib import Path\np=Path({rp!r});p.mkdir(mode=0o700)\nprint('BATCH_DIRECTORY_READY')",q)
+        check("BATCH_DIRECTORY_READY" in out,"remote batch directory")
+        self.transfer("upload",q/"binding.json",rp+"/binding.json")
+        self.transfer("upload",stem.with_suffix(".selectors.txt"),rp+"/selectors.txt")
+        worker=f"""import subprocess,sys,os
+from pathlib import Path
+p=Path({rp!r})
+cmd=[sys.executable,{(REMOTE+'/transport/scripts/qtr_c90_compact_batch.py')!r},'run','--binding',str(p/'binding.json'),'--binding-sha',{bs!r},'--evaluator',{(REMOTE+'/eval-compact')!r},'--graph',{(REMOTE+'/compiled-'+self.a+'.qtrbin')!r},'--selectors',str(p/'selectors.txt'),'--output',str(p/'return')]
+rc=subprocess.run(cmd,cwd={REMOTE+'/transport'!r}).returncode
+t=p/'exit.tmp';t.write_text(str(rc));os.replace(t,p/'exit')
+"""
+        launch=f"""from pathlib import Path
+import subprocess,sys,os,hashlib
+p=Path({rp!r})
+assert hashlib.sha256((p/'binding.json').read_bytes()).hexdigest()=={bs!r}
+with (p/'launched').open('x') as f:f.write({bs!r});f.flush();os.fsync(f.fileno())
+with (p/'worker.log').open('xb') as f:
+ proc=subprocess.Popen([sys.executable,'-c',{worker!r}],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+(p/'worker.pid').write_text(str(proc.pid))
+print('NATIVE_WORKER_STARTED',proc.pid)
+"""
+        self.emit("LAUNCHING",batch=i)
+        try:(q/"launch.log").write_text(self.exec(launch,q,timeout=35))
+        except (sp.SubprocessError,OSError) as exc:(q/"launch-uncertain.txt").write_text(type(exc).__name__)
+        # Never repeat ambiguous launch; inspect exact owned session only.
+        poll=f"""from pathlib import Path
+p=Path({rp!r});r=p/'return'
+if (p/'exit').is_file():print('RETURN_READY' if (p/'exit').read_text()=='0' and (r/'runtime.json').is_file() else 'TERMINAL_FAILURE')
+elif (p/'worker.pid').is_file():
+ try:
+  x=Path('/proc/'+(p/'worker.pid').read_text()+'/stat').read_text().split(') ',1)[1].split()[0]
+  print('RUNNING' if x!='Z' else 'TERMINAL_FAILURE')
+ except FileNotFoundError:print('TERMINAL_FAILURE')
+else:print('LAUNCH_UNCONFIRMED')
+"""
+        uncertain=0
+        while True:
+            self.guard()
+            try:out=self.exec(poll,q,timeout=35)
+            except (sp.SubprocessError,OSError):time.sleep(10);continue
+            markers=set(out.splitlines())
+            if "RETURN_READY" in markers:break
+            if "TERMINAL_FAILURE" in markers:
+                for f in ("guard-failure.json","time.txt","stderr.txt"):
+                    try:self.transfer("download",rp+"/return/"+f,q/f)
+                    except Exception:pass
+                raise ValueError("provider worker terminal failure")
+            if "LAUNCH_UNCONFIRMED" in markers:
+                uncertain+=1;check(uncertain<3,"unreconciled remote launch")
+            elif "RUNNING" in markers:
+                uncertain=0;self.emit("RUNNING",batch=i)
+            else:check(False,"provider poll marker absent")
+            time.sleep(20)
+        for f in FILES:self.transfer("download",rp+"/return/"+f,q/f)
+        (q/"provider-return-readback.txt").write_text(self.guard())
+        self.accept(i,q,m)
+    def release(self):
+        if self.pid is None:return
+        text=cli("sessions",timeout=30)
+        if f"[{self.name}] {self.pid} |" in text:
+            for attempt in range(3):
+                owned(self.name,self.pid)
+                try:cli("stop","-s",self.name,timeout=60)
+                except (sp.SubprocessError,OSError):pass
+                text=cli("sessions",timeout=30)
+                if f"[{self.name}] {self.pid} |" not in text:break
+                time.sleep(3)
+        (self.stage/"release-readback.txt").write_text(text)
+        check(f"[{self.name}] {self.pid} |" not in text,"provider release not confirmed")
+        self.pid=None
+    def run(self,manifest):
+        s.local.disk_guard(self.w);self.sup.refresh();self.sup.census(self.a,self.k)
+        check(s.key(self.a,self.k) in {x["work_unit_id"] for x in self.sup.index["work_units"]},"protected pending allocation")
+        lock=os.open(self.folder.parent/f".provider-{self.k:03d}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            m=self.sup.plan(self.a,self.k,self.folder)
+            self.stage=self.folder/f"provider-attempt-{self.attempt}"
+            if self.attempt==2:
+                prior=self.folder/"provider-attempt-1"
+                check((prior/"release-readback.txt").is_file() and self.name not in (prior/"release-readback.txt").read_text(),"prior provider attempt not reconciled")
+                # Recover any already downloaded complete return before re-execution.
+                for i,e in enumerate(m["entries"]):
+                    q=prior/f"batch-{i:03d}"
+                    if not (self.folder/f"batch-{i:03d}.verified.json").exists() and all((q/n).is_file() for n in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt")):
+                        self.accept(i,q,m)
+            self.stage.mkdir(mode=0o700)
+            try:
+                for i,e in enumerate(m["entries"]):
+                    if (self.folder/f"batch-{i:03d}.verified.json").exists():
+                        self.sup.provider_batch(self.a,self.k,self.folder,i,e);self.rows+=e["count"]
+                if self.rows<347:
+                    self.allocate();self.stage_inputs()
+                    for i,e in enumerate(m["entries"]):
+                        if (self.folder/f"batch-{i:03d}.verified.json").exists():continue
+                        if self.deadline-time.time()<900:break
+                        self.batch(i,m,manifest);self.rows+=e["count"];self.emit("BATCH_VERIFIED",batch=i)
+                self.release()
+                if self.rows==347:
+                    self.emit("WAITING_ADMISSION_CAPACITY")
+                    self.sup.complete(self.a,self.k,self.folder,m,self.sup.census(self.a,self.k))
+                    self.emit("COMPLETE_AWAITING_ADMISSION")
+                else:self.emit("LEASE_DRAINED_INCOMPLETE")
+            except BaseException as exc:
+                self.emit("FAILED",reason=str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__)
+                if self.pid is not None:
+                    try:self.release()
+                    except Exception:self.emit("RELEASE_UNCONFIRMED")
+                else:
+                    try:
+                        text=cli("sessions",timeout=30)
+                        (self.stage/"release-readback.txt").write_text(text)
+                        if f"[{self.name}]" in text:self.emit("RELEASE_UNCONFIRMED")
+                    except Exception:self.emit("RELEASE_UNCONFIRMED")
+                raise
+        finally:os.close(lock)
+def main():
+    p=argparse.ArgumentParser()
+    for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
+    p.add_argument("--prepare",action="store_true")
+    p.add_argument("--algebra",choices=tuple(ARTIFACTS));p.add_argument("--logical-class",type=int,default=2)
+    p.add_argument("--attempt",type=int,choices=(1,2),default=1)
+    a=p.parse_args();os.umask(0o077)
+    sup=s.Supervisor(a.evidence,a.work,a.solve,2);sup.refresh()
+    manifest=prepare_manifest(a.evidence)
+    if not a.prepare:Lane(a).run(manifest)
+if __name__=="__main__":main()
