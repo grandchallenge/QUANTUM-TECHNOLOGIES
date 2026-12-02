@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One bounded, protected Colab class allocation; existing compact worker."""
+"""Rolling bounded Colab class allocations; existing compact worker."""
 import argparse, fcntl, hashlib, os, pathlib, re, subprocess as sp, sys, tempfile, time, uuid
 import qtr_c90_continuous as s
 c=s.c;b=s.b;P=pathlib.Path;ROOT=c.ROOT
@@ -7,6 +7,8 @@ ARTIFACTS={
  "soft_tropical_base_2":(10442242798,"c4fa41b35ad5e88e4e58ca9816c78dd296d170a5d86cf9087c51b4fdcce138e8"),
  "min_plus_hamming":(10442143252,"6b9c94bd62cd4b3818396bc2c48b66cfe63958d37ce8d5ab2b846d0fb701d38f")}
 REMOTE="/content/gcl-c90-lane"
+CREDIT_RESERVE=5.0
+MAX_LEASE_SECONDS=4*3600
 FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
 TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
  "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
@@ -31,6 +33,30 @@ def owned(name,pid):
     text=cli("status","-s",name,timeout=30)
     check(identity(text,name)==pid,"provider ownership changed")
     return text
+def budget(text):
+    match=re.search(r"Current balance: ([0-9.]+) compute units",text)
+    rate=re.search(r"Usage rate: ([0-9.]+)/hr",text)
+    check(match and rate,"compute budget readback")
+    return float(match[1]),float(rate[1])
+
+def next_class(index,a,root):
+    for j in sorted(index["work_units"],key=lambda j:j["logical_class"]):
+        k=j["logical_class"]
+        if j["algebra"]!=a or (a,k) not in b.COLAB_LANES:continue
+        folder=root/a/f"class-{k:03d}"
+        if (folder/"completion.json").exists():continue
+        # Do not silently skip unresolved ownership or exhausted attempts.
+        return k
+    return None
+
+def next_attempt(folder,name):
+    for n in (1,2):
+        stage=folder/f"provider-attempt-{n}"
+        if not stage.exists():return n
+        release=stage/"release-readback.txt"
+        check(release.is_file() and f"[{name}]" not in release.read_text(),"previous allocation release unconfirmed")
+    raise ValueError("two provider attempts exhausted")
+
 def prepare_manifest(d):
     folder=d/"hybrid-external-jobs"
     if not folder.exists():
@@ -76,22 +102,36 @@ class Lane:
                 if i==2:raise
                 time.sleep(3)
     def allocate(self):
-        check(f"[{self.name}]" not in cli("sessions"),"existing provider requires reconciliation")
-        usage=cli("usage");match=re.search(r"Current balance: ([0-9.]+) compute units",usage)
-        check(match and float(match[1])>0,"no existing compute units")
+        fd=os.open(self.root/"colab-allocation.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX)
+            return self._allocate()
+        finally:os.close(fd)
+    def _allocate(self):
+        sessions=cli("sessions")
+        check(f"[{self.name}]" not in sessions,"existing provider requires reconciliation")
+        names=set(re.findall(r"\[([^\]]*(?:qtr|c90)[^\]]*)\]",sessions,re.I))
+        check(names<=set(b.COLAB_LANES.values()) and len(names)<2,"remote concurrency or ownership boundary")
+        balance,rate=budget(cli("usage"))
+        check(balance>CREDIT_RESERVE,"compute credit reserve reached")
         self.emit("ALLOCATING")
         try:(self.stage/"allocation.log").write_text(cli("new","--high-mem","-s",self.name,timeout=120))
         except (sp.SubprocessError,OSError) as e:
-            (self.stage/"allocation.log").write_text(str(getattr(e,"output",None) or type(e).__name__))
+            msg=str(getattr(e,"output",None) or type(e).__name__)
+            (self.stage/"allocation.log").write_text(msg)
+            sessions=cli("sessions")
+            # Never retry ambiguous creates. Fallback requires explicit
+            # provider unavailability and a confirmed absent named session.
+            if f"[{self.name}]" not in sessions:
+                check(re.search(r"unavailable|no capacity|quota|not available",msg,re.I),"high-RAM allocation unconfirmed")
+                (self.stage/"standard-fallback.log").write_text(cli("new","-s",self.name,timeout=120))
         text=cli("status","-s",self.name,timeout=30)
-        self.pid=identity(text,self.name);self.deadline=int(time.time())+4*3600
+        self.pid=identity(text,self.name);self.deadline=int(time.time())+MAX_LEASE_SECONDS
         (self.stage/"allocation.txt").write_text(text);self.emit("ALLOCATED")
         usage=cli("usage");(self.stage/"usage.txt").write_text(usage)
-        balance=re.search(r"Current balance: ([0-9.]+) compute units",usage)
-        rate=re.search(r"Usage rate: ([0-9.]+)/hr",usage)
-        check(balance and rate,"compute budget readback")
-        if float(rate[1])>0:
-            self.deadline=min(self.deadline,int(time.time()+3600*float(balance[1])/float(rate[1])*0.8))
+        balance,rate=budget(usage)
+        check(balance>CREDIT_RESERVE and rate>=0,"compute credit reserve or unverified rate")
+        if rate>0:self.deadline=min(self.deadline,int(time.time()+3600*(balance-CREDIT_RESERVE)/rate*0.8))
         check(self.deadline-time.time()>1800,"insufficient compute budget")
     def stage_inputs(self):
         aid,sha=ARTIFACTS[self.a];archive=self.d.parent.parent/"2026-11-19"/f"{aid}.zip"
@@ -154,7 +194,8 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             repository_write_credentials=False,not_before_epoch=int(time.time()),deadline_epoch=self.deadline,
             provider_readback_sha256=c.digest(readback))
         c.write(q/"lease.json",lease)
-        with tempfile.TemporaryDirectory(dir=self.stage) as td:
+        # Keep ephemeral checkout expansion off the nearly-full C: volume.
+        with tempfile.TemporaryDirectory(dir=ROOT.parent) as td:
             wt=P(td)/"checkout";s.local.git(ROOT,"worktree","add","--detach",str(wt),head)
             try:
                 sp.run([sys.executable,str(wt/"scripts/qtr_c90_compact_batch.py"),"bind",
@@ -179,6 +220,9 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
                       compact_binding_sha=c.digest(q/"binding.json"),compact_runtime_sha=c.digest(q/"runtime.json"))
         self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i])
     def batch(self,i,m,manifest):
+        s.local.disk_guard(self.w)
+        balance,_=budget(cli("usage"))
+        check(balance>CREDIT_RESERVE,"compute credit reserve reached")
         stem=self.folder/f"batch-{i:03d}"
         if stem.with_suffix(".verified.json").exists():
             self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i]);return
@@ -313,14 +357,77 @@ else:print('LAUNCH_UNCONFIRMED')
                     except Exception:self.emit("RELEASE_UNCONFIRMED")
                 raise
         finally:os.close(lock)
+def rolling(args,manifest):
+    root=args.work/"continuous"
+    lock=os.open(root/f"colab-rolling-{args.algebra}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    status=root/f"colab-lane-{args.algebra}.json"
+    def state(phase,reason=None):
+        s.atomic(status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",
+            class_id=args.algebra,phase=phase,reason=reason,verified_rows=0,provider_id=None,
+            updated_utc=s.utc()))
+        print(phase,args.algebra,reason or "",flush=True)
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        check(not s.local.git(ROOT,"status","--porcelain","--untracked-files=no").strip(),"modified runner")
+        failures=0
+        while True:
+            try:
+                sup=s.Supervisor(args.evidence,args.work,args.solve,2);sup.refresh()
+                s.local.disk_guard(args.work)
+                if (root/"PAUSE").exists() or (root/"PAUSE_COLAB").exists():
+                    state("PAUSED","operator pause");time.sleep(60);continue
+                balance,_=budget(cli("usage"))
+                if balance<=CREDIT_RESERVE:
+                    state("CREDIT_RESERVE","existing credits reserved");time.sleep(300);continue
+                sup.inventory()
+                if sup.status["awaiting_admission"]>=s.BACKLOG:
+                    state("ADMISSION_BACKPRESSURE","two completed classes awaiting review");time.sleep(60);continue
+                k=next_class(sup.index,args.algebra,root)
+                if k is None:
+                    state("LANE_COMPLETE");return
+                folder=root/args.algebra/f"class-{k:03d}"
+                name=b.COLAB_LANES[args.algebra,k]
+                check(f"[{name}]" not in cli("sessions"),"existing provider requires reconciliation")
+                if all((folder/f"batch-{i:03d}.verified.json").is_file() for i in range(22)):
+                    # Crash after last durable return but before completion.
+                    m=sup.plan(args.algebra,k,folder)
+                    sup.complete(args.algebra,k,folder,m,sup.census(args.algebra,k))
+                    failures=0;continue
+                args.logical_class=k;args.attempt=next_attempt(folder,name)
+                # One lane per algebra and one class lock inside Lane.run.
+                lane=Lane(args)
+                lane.run(manifest)
+                if (folder/"completion.json").is_file():
+                    failures=0;continue
+                state("RETRY_WAIT","incomplete class; retain receipts")
+                time.sleep(60)
+            except (sp.SubprocessError,OSError,TimeoutError) as exc:
+                failures+=1;state("RETRY_WAIT",type(exc).__name__);time.sleep(min(300,30*2**min(failures,4)))
+            except ValueError as exc:
+                reason=str(exc)
+                # Ownership/closure/exhaustion are genuine boundaries, not
+                # permission to discard receipts or move onto another class.
+                if reason in ("protected execution closure changed","modified runner",
+                    "previous allocation release unconfirmed","two provider attempts exhausted",
+                    "existing provider requires reconciliation"):
+                    state("BLOCKED",reason);raise
+                failures+=1;state("RETRY_WAIT",reason);time.sleep(min(300,30*2**min(failures,4)))
+    finally:os.close(lock)
+
 def main():
     p=argparse.ArgumentParser()
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
     p.add_argument("--prepare",action="store_true")
+    p.add_argument("--rolling",action="store_true")
     p.add_argument("--algebra",choices=tuple(ARTIFACTS));p.add_argument("--logical-class",type=int,default=2)
     p.add_argument("--attempt",type=int,choices=(1,2),default=1)
     a=p.parse_args();os.umask(0o077)
     sup=s.Supervisor(a.evidence,a.work,a.solve,2);sup.refresh()
     manifest=prepare_manifest(a.evidence)
-    if not a.prepare:Lane(a).run(manifest)
+    if a.rolling:
+        check(a.algebra in ARTIFACTS and not a.prepare,"rolling lane scope")
+        rolling(a,manifest)
+    elif not a.prepare:
+        check(a.logical_class==2,"new classes require the exclusive rolling lane")
+        Lane(a).run(manifest)
 if __name__=="__main__":main()

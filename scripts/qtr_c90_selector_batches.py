@@ -155,11 +155,14 @@ PREVIOUS_ADMITTED = {
     ("min_plus_hamming", 0): "d186b8392bbfb6aedf03ddb9cc1474486c7b4a4090da739a7e6f6e2c3b0250cc",
 }
 CONTINUOUS_INDEX = ADMISSION_FILE.parent / "QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
-# Explicit, disjoint initial external allocations. No other class may be
-# claimed by a Colab lane without protected roster extension.
+# Fixed disjoint substrate partition. Previously admitted classes retain
+# their original provenance; every later soft/min class is Colab-only.
 COLAB_LANES = {
     ("soft_tropical_base_2",2): "gcl-qtr-soft-002-20261201",
     ("min_plus_hamming",2): "gcl-qtr-min-002-20261201",
+    **{(a,k): f"gcl-qtr-{label}-{k:03d}-rolling"
+       for a,label in (("soft_tropical_base_2","soft"),("min_plus_hamming","min"))
+       for k in range(3,256)},
 }
 def class_provenance(a,k):
     return "COLAB_PROVIDER_CUSTODY" if (a,k) in COLAB_LANES else "CHAD_LOCAL_OS_ONLY"
