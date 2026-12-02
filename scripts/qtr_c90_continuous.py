@@ -18,7 +18,20 @@ REUSE={1348:("sum_product_bsc_p_0_1",2,2),1349:("soft_tropical_base_2",1,1),
 PREFIX={"sum_product_bsc_p_0_1":"SP","soft_tropical_base_2":"ST","min_plus_hamming":"MP"}
 BACKLOG=2
 LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
-LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7")
+# PR164 hybrid runner receipts remain replayable after the protected
+# AGENTS continuity adoption. No evaluator, selector, or resource change.
+PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN)
+
+def provider_closure_compatible(head, provider_head):
+    # Provider leases were issued under the exact hybrid execution closure.
+    # Accept either the current closure or that fixed protected predecessor,
+    # never arbitrary old heads or a modified evaluator.
+    for pin in (head,PRE_REBIND_HYBRID_PIN):
+        if not local.git(c.ROOT,"diff","--name-only",pin,provider_head,"--",
+                         "scripts","reference","execution").strip():
+            return True
+    return False
 
 def serialized(method):
     @wraps(method)
@@ -344,7 +357,7 @@ class Supervisor:
               "provider lease scope")
         check(self.remote is not None,"protected main not read back")
         local.git(c.ROOT,"merge-base","--is-ancestor",binding["protected_head"],self.remote)
-        check(not local.git(c.ROOT,"diff","--name-only",self.head,binding["protected_head"],"--","scripts","reference","execution").strip(),"provider binding closure drift")
+        check(provider_closure_compatible(self.head,binding["protected_head"]),"provider binding closure drift")
         pre=stem.with_suffix(".provider-readback.txt");post=stem.with_suffix(".provider-return-readback.txt")
         check(c.digest(pre)==lease["provider_readback_sha256"] and all(
               f"[{name}] {provider} |" in p.read_text() for p in (pre,post)),"owned provider readback")

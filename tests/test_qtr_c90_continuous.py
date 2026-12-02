@@ -85,3 +85,12 @@ class ContinuousTests(unittest.TestCase):
                 self.assertEqual(json.load(urllib.request.urlopen(url+"/status.json",timeout=5))["class_verified"],16)
                 with self.assertRaises(urllib.error.HTTPError):urllib.request.urlopen(url+"/../binding.json",timeout=5)
             finally:srv.shutdown();srv.server_close()
+    def test_rebind_retains_exact_hybrid_receipts(self):
+        self.assertIn("81e199880c35494fe9f8a00b3c51b3615faf3e7a",s.LEGACY_PINS)
+        from unittest.mock import patch
+        # Exact predecessor closure accepted; arbitrary script drift rejected.
+        with patch.object(s.local,"git",side_effect=[b"scripts/qtr_c90_continuous.py",b""]) as g:
+            self.assertTrue(s.provider_closure_compatible("new","provider"))
+            self.assertEqual(g.call_args.args[3],s.PRE_REBIND_HYBRID_PIN)
+        with patch.object(s.local,"git",return_value=b"reference/changed.cpp"):
+            self.assertFalse(s.provider_closure_compatible("new","provider"))
