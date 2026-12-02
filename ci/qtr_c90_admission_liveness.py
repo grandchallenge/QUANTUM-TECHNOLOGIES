@@ -68,7 +68,9 @@ def audit_coverage(f):
                     and binding["batch"]==i and binding["count"]==b["count"]
                     and binding["selectors_sha256"]==b["selectors_sha256"]
                     and lease["provider_class"]=="hosted_session" and lease["adapter"]=="gcl-colab-cli-v0.7.4"
-                    and lease["workers_on_session"]==1 and lease["repository_write_credentials"] is False
+                    and type(lease["workers_on_session"]) is int and 1<=lease["workers_on_session"]<=8
+                    and (lease["workers_on_session"]==1 or type(lease.get("worker_slot")) is int and 0<=lease["worker_slot"]<lease["workers_on_session"])
+                    and lease["repository_write_credentials"] is False
                     and lease["attempt"] in (1,2)
                     and all(runtime[x]==lease[x] for x in ("lease_id","provider_execution_id","attempt")),"provider scope")
             rows=rows_path.read_bytes()

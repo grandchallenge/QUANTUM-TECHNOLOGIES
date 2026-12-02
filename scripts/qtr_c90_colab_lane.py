@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Rolling bounded Colab class allocations; existing compact worker."""
 import argparse, fcntl, hashlib, os, pathlib, re, subprocess as sp, sys, tempfile, time, uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import RLock
 import qtr_c90_continuous as s
 c=s.c;b=s.b;P=pathlib.Path;ROOT=c.ROOT
 ARTIFACTS={
@@ -79,11 +81,14 @@ class Lane:
         self.folder=self.root/self.a/f"class-{self.k:03d}"
         self.folder.parent.mkdir(mode=0o700,exist_ok=True)
         self.pid=None;self.deadline=0;self.attempt=args.attempt;self.rows=0
-        self.status=self.root/f"colab-lane-{self.a}-{args.slot}.json";self.stage=None
+        self.status=self.root/f"colab-lane-{self.a}-{args.slot}.json";self.stage=None;self.mutex=RLock();self.active=set();self.width=1
     def emit(self,phase,**kw):
-        s.atomic(self.status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",class_id=s.key(self.a,self.k),
-             session=self.name,provider_id=self.pid,phase=phase,verified_rows=self.rows,updated_utc=s.utc(),**kw))
-        print(phase,self.name,self.rows,flush=True)
+        with self.mutex:
+            if phase=="RUNNING":self.active.add(kw["batch"])
+            s.atomic(self.status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",class_id=s.key(self.a,self.k),
+                 session=self.name,provider_id=self.pid,phase=phase,verified_rows=self.rows,updated_utc=s.utc(),
+                 allocated_width=self.width,active_batches=sorted(self.active),**kw))
+            print(phase,self.name,self.rows,flush=True)
     def guard(self):
         check(time.time()<self.deadline,"provider lease deadline")
         return owned(self.name,self.pid)
@@ -186,12 +191,12 @@ assert int(next(x for x in Path('/proc/meminfo').read_text().splitlines() if x.s
 print('STAGED_HASHES_AND_MEMORY_PASS')
 """,self.stage,timeout=420)
         check("STAGED_HASHES_AND_MEMORY_PASS" in out,"post-stage guard");self.emit("STAGED")
-    def bind(self,i,q,manifest,readback):
+    def bind(self,i,q,manifest,readback,slot=0):
         self.sup.refresh();head=self.sup.remote;self.sup.census(self.a,self.k)
         job=manifest/"jobs"/f"{self.a}__class-{self.k:03d}.json";m=manifest/"MANIFEST.json"
         lease=dict(record_type="QTR_C90_PROVIDER_BATCH_LEASE/1",manifest_sha256=c.digest(m),
             work_unit_id=c.read(job)["work_unit_id"],batch=i,provider_class="hosted_session",adapter="gcl-colab-cli-v0.7.4",
-            provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=1,
+            provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=self.width,worker_slot=slot,
             repository_write_credentials=False,not_before_epoch=int(time.time()),deadline_epoch=self.deadline,
             provider_readback_sha256=c.digest(readback))
         c.write(q/"lease.json",lease)
@@ -210,7 +215,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
         self.sup.refresh();self.sup.census(self.a,self.k)
         stem=self.folder/f"batch-{i:03d}";bound=c.load_binding(q/"binding.json",c.digest(q/"binding.json"))
         s.local.git(ROOT,"merge-base","--is-ancestor",bound["protected_head"],self.sup.remote)
-        check(not s.local.git(ROOT,"diff","--name-only",self.sup.head,bound["protected_head"],"--","scripts","reference","execution").strip(),"binding closure drift")
+        check(s.provider_closure_compatible(self.sup.head,bound["protected_head"]),"binding closure drift")
         c.verify_returned(bound,c.digest(q/"binding.json"),stem.with_suffix(".selectors.txt"),
                    q/"rows.jsonl",q/"time.txt",q/"stderr.txt",q/"runtime.json")
         for name in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt"):
@@ -220,7 +225,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             b.verify(self.folder,i,self.w/"eval-compact",self.w/"graphs"/f"compiled-{self.a}.qtrbin",
                       compact_binding_sha=c.digest(q/"binding.json"),compact_runtime_sha=c.digest(q/"runtime.json"))
         self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i])
-    def batch(self,i,m,manifest):
+    def batch(self,i,m,manifest,slot=0):
         s.local.disk_guard(self.w)
         balance,_=budget(cli("usage"))
         check(balance>CREDIT_RESERVE,"compute credit reserve reached")
@@ -233,7 +238,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             binding_dir=q/f"bind-{attempt}";binding_dir.mkdir(mode=0o700)
             readback=binding_dir/"provider-readback.txt";readback.write_text(self.guard())
             try:
-                bs=self.bind(i,binding_dir,manifest,readback)
+                bs=self.bind(i,binding_dir,manifest,readback,slot)
                 for n in ("binding.json","lease.json","provider-readback.txt"):
                     if n=="provider-readback.txt":os.replace(binding_dir/n,q/n)
                     else:copy_exact(q/n,binding_dir/n)
@@ -297,7 +302,46 @@ else:print('LAUNCH_UNCONFIRMED')
             time.sleep(20)
         for f in FILES:self.transfer("download",rp+"/return/"+f,q/f)
         (q/"provider-return-readback.txt").write_text(self.guard())
-        self.accept(i,q,m)
+        with self.mutex:
+            self.accept(i,q,m)
+            self.active.discard(i)
+    def resource_width(self):
+        # Read actual runtime entitlement after staging, not an advertised shape.
+        out=self.exec(f"""import sys,json
+sys.path.insert(0,{(REMOTE+'/transport/scripts')!r})
+import qtr_c90_compact_batch as c
+print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.available())))
+""",self.stage)
+        lines=[x for x in out.splitlines() if x.startswith("QTR_RESOURCE ")]
+        check(len(lines)==1,"provider resource census missing")
+        info=__import__("json").loads(lines[0].split(" ",1)[1])
+        width=c.safe_width(info["cpus"],info["available_bytes"])
+        check(width>=1,"insufficient provider resource envelope")
+        return width,info
+    def parallel_batches(self,m,manifest):
+        pending=[i for i in range(22) if not (self.folder/f"batch-{i:03d}.verified.json").exists()]
+        while pending and self.deadline-time.time()>=900:
+            width,info=self.resource_width()
+            group=pending[:width];self.width=len(group)
+            start=time.monotonic();rows=0
+            self.emit("GROUP_ALLOCATED",resource_census=info)
+            # Unique slot per batch; wait for every future to settle before release.
+            with ThreadPoolExecutor(max_workers=self.width) as pool:
+                futures={pool.submit(self.batch,i,m,manifest,slot):i for slot,i in enumerate(group)}
+                errors=[]
+                for f in as_completed(futures):
+                    i=futures[f]
+                    try:f.result()
+                    except Exception as exc:errors.append(exc);continue
+                    rows+=m["entries"][i]["count"];self.rows+=m["entries"][i]["count"]
+                    self.emit("BATCH_VERIFIED",batch=i)
+                if errors:raise errors[0]
+            elapsed=time.monotonic()-start
+            record=dict(width=self.width,resource_census=info,batches=group,rows=rows,
+                elapsed_seconds=elapsed,selectors_per_hour=3600*rows/max(elapsed,0.001),finished_utc=s.utc())
+            c.write(self.stage/f"group-{group[0]:03d}.json",record)
+            self.emit("GROUP_VERIFIED",throughput=record)
+            pending=pending[len(group):]
     def release(self):
         if self.pid is None:return
         text=cli("sessions",timeout=30)
@@ -335,10 +379,7 @@ else:print('LAUNCH_UNCONFIRMED')
                         self.sup.provider_batch(self.a,self.k,self.folder,i,e);self.rows+=e["count"]
                 if self.rows<347:
                     self.allocate();self.stage_inputs()
-                    for i,e in enumerate(m["entries"]):
-                        if (self.folder/f"batch-{i:03d}.verified.json").exists():continue
-                        if self.deadline-time.time()<900:break
-                        self.batch(i,m,manifest);self.rows+=e["count"];self.emit("BATCH_VERIFIED",batch=i)
+                    self.parallel_batches(m,manifest)
                 self.release()
                 if self.rows==347:
                     self.emit("WAITING_ADMISSION_CAPACITY")

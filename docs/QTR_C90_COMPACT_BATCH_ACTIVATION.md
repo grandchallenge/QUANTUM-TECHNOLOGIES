@@ -261,3 +261,25 @@ or higher than four remote sessions; provider availability must be measured.
 Do not merge during an active previous-version provider lease; drain at a
 complete class boundary with PAUSE_COLAB and confirm releases. Replenishment
 and provider admission remain the existing implementation, not a new scheduler.
+
+### In-instance saturation (2026-12-02)
+
+Human Steward direction #114 comment 7348076673: maximize useful parallel
+work inside each paid Colab allocation. A measured high-RAM CPU instance
+has eight affinity CPUs, no cgroup CPU quota, and 48.1 GiB available.
+For each batch group, choose min(8, effective CPU entitlement,
+floor((available memory - 8 GiB) / 3 GiB), remaining batches).
+Account for cgroup memory and CPU limits. One immutable class plan per
+session; each concurrent batch gets a distinct worker slot, inherited
+exclusive slot lock, lease, output and verified receipt. Original
+single-worker mode remains mutually exclusive with parallel mode.
+The frozen native binary is unchanged. Every worker is sampled against
+the same individual 3 GiB RSS cap and shared 8 GiB reserve. Wait for all
+futures to settle before release. Record measured group wall time,
+verified selectors per hour and actual resource census; compare with
+prior single-worker throughput before declaring a saturation improvement.
+Keep the protected historical profile/worker digests replay-only.
+Four high-RAM sessions could provide up to 32 remote native evaluators,
+but this is a capacity target, not a measured result. Provider availability,
+per-instance throughput and the shared admission pipeline remain empirical
+constraints. Do not interrupt the current width-two provider leases.

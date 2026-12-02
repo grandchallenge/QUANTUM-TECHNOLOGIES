@@ -63,3 +63,30 @@ class ColabLaneTests(unittest.TestCase):
             self.assertEqual(lane.next_class(idx,a,root,0,2),5)
             self.assertEqual(lane.next_class(idx,a,root,1,2),4)
         self.assertEqual(lane.REMOTE_WIDTH,4)
+
+    def test_resource_width(self):
+        c=lane.c
+        self.assertEqual(c.safe_width(8,48*2**30),8)
+        self.assertEqual(c.safe_width(8,20*2**30),4)
+        self.assertEqual(c.safe_width(2,48*2**30),2)
+        self.assertEqual(c.safe_width(8,10*2**30),0)
+        for n in (2,4,8):
+            self.assertTrue(c.valid_width(dict(workers_on_session=n,worker_slot=n-1)))
+            self.assertFalse(c.valid_width(dict(workers_on_session=n,worker_slot=n)))
+        self.assertFalse(c.valid_width(dict(workers_on_session=9,worker_slot=0)))
+    def test_parallel_batches_disjoint(self):
+        from threading import Barrier,RLock
+        import time
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            x=lane.Lane.__new__(lane.Lane)
+            x.folder=x.stage=root;x.deadline=time.time()+3600;x.rows=0;x.active=set();x.mutex=RLock()
+            m={"entries":[dict(count=min(16,347-i*16)) for i in range(22)]}
+            seen=[];gates={0:Barrier(8,timeout=3),1:Barrier(8,timeout=3),2:Barrier(6,timeout=3)}
+            def batch(i,m,manifest,slot):
+                with x.mutex:seen.append((i,slot,x.width))
+                gates[i//8].wait()
+            with patch.object(x,"resource_width",return_value=(8,dict(cpus=8,available_bytes=48*2**30))),patch.object(x,"emit"),patch.object(x,"batch",side_effect=batch):
+                x.parallel_batches(m,None)
+            self.assertEqual(x.rows,347);self.assertEqual(sorted(i for i,slot,n in seen),list(range(22)))
+            self.assertEqual([lane.c.read(root/f"group-{i:03d}.json")["width"] for i in (0,8,16)],[8,8,6])

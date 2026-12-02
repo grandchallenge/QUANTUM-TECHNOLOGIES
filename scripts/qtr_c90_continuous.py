@@ -353,7 +353,7 @@ class Supervisor:
               claim["native_graph_sha256"]==b.GRAPHS[a][1] and claim["quality_exposed"] is False,
               "provider custody identity")
         check(lease["provider_class"]=="hosted_session" and lease["adapter"]=="gcl-colab-cli-v0.7.4" and
-              lease["workers_on_session"]==1 and lease["repository_write_credentials"] is False,
+              c.valid_width(lease) and lease["repository_write_credentials"] is False,
               "provider lease scope")
         check(self.remote is not None,"protected main not read back")
         local.git(c.ROOT,"merge-base","--is-ancestor",binding["protected_head"],self.remote)
