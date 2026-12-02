@@ -247,3 +247,17 @@ compact transport, frozen graphs, and deterministic admission pipeline.
 No scientific scoring, certification, or independent execution attestation.
 Higher remote concurrency is not authorized by this implementation alone;
 evaluate after an observed class-to-class replenishment and budget readback.
+
+### Remote width-four trial (2026-12-02)
+
+Human Steward continuation in docket #114 comment 7347361392 prioritizes
+filling Colab capacity. Trial four remote sessions, two per algebra, with
+fixed parity partition of classes 003–255 (slot 0 odd, slot 1 even).
+Keep one evaluator per session, the global allocator lock, existing memory,
+credit, lease, custody and completion backpressure. The four-session manifest
+is separate from the historical width-two manifest. Preserve all width-two
+receipts and their exact transport closure. This does not authorize purchase
+or higher than four remote sessions; provider availability must be measured.
+Do not merge during an active previous-version provider lease; drain at a
+complete class boundary with PAUSE_COLAB and confirm releases. Replenishment
+and provider admission remain the existing implementation, not a new scheduler.

@@ -51,3 +51,15 @@ class ColabLaneTests(unittest.TestCase):
     def test_budget_parse(self):
         self.assertEqual(lane.budget("Current balance: 198.51 compute units\nUsage rate: 0.52/hr"),(198.51,.52))
         with self.assertRaises(ValueError):lane.budget("unavailable")
+
+    def test_four_slots_partition(self):
+        a="min_plus_hamming"
+        idx={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=lane.s.key(a,k)) for k in range(3,256)]}
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            self.assertEqual(lane.next_class(idx,a,root,0,2),3)
+            self.assertEqual(lane.next_class(idx,a,root,1,2),4)
+            f=root/a/"class-003";f.mkdir(parents=True);(f/"completion.json").write_text("{}")
+            self.assertEqual(lane.next_class(idx,a,root,0,2),5)
+            self.assertEqual(lane.next_class(idx,a,root,1,2),4)
+        self.assertEqual(lane.REMOTE_WIDTH,4)

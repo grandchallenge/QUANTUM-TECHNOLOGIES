@@ -21,13 +21,13 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 # PR164 hybrid runner receipts remain replayable after the protected
 # AGENTS continuity adoption. No evaluator, selector, or resource change.
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
-LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df")
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
     # Accept either the current closure or that fixed protected predecessor,
     # never arbitrary old heads or a modified evaluator.
-    for pin in (head,PRE_REBIND_HYBRID_PIN):
+    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b"):
         if not local.git(c.ROOT,"diff","--name-only",pin,provider_head,"--",
                          "scripts","reference","execution").strip():
             return True

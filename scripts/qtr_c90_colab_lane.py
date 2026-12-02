@@ -8,6 +8,7 @@ ARTIFACTS={
  "min_plus_hamming":(10442143252,"6b9c94bd62cd4b3818396bc2c48b66cfe63958d37ce8d5ab2b846d0fb701d38f")}
 REMOTE="/content/gcl-c90-lane"
 CREDIT_RESERVE=5.0
+REMOTE_WIDTH=4
 MAX_LEASE_SECONDS=4*3600
 FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
 TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
@@ -39,10 +40,10 @@ def budget(text):
     check(match and rate,"compute budget readback")
     return float(match[1]),float(rate[1])
 
-def next_class(index,a,root):
+def next_class(index,a,root,slot=0,width=1):
     for j in sorted(index["work_units"],key=lambda j:j["logical_class"]):
         k=j["logical_class"]
-        if j["algebra"]!=a or (a,k) not in b.COLAB_LANES:continue
+        if j["algebra"]!=a or (a,k) not in b.COLAB_LANES or (k-3)%width!=slot:continue
         folder=root/a/f"class-{k:03d}"
         if (folder/"completion.json").exists():continue
         # Do not silently skip unresolved ownership or exhausted attempts.
@@ -58,15 +59,15 @@ def next_attempt(folder,name):
     raise ValueError("two provider attempts exhausted")
 
 def prepare_manifest(d):
-    folder=d/"hybrid-external-jobs"
+    folder=d/"hybrid-external-jobs-width4"
     if not folder.exists():
         source=d/"frozen-orchestration.tar.gz"
         check(c.digest(source)=="af6d5fc7962937673d3eb29d123e9eee3c7621f7bf768c9a3dceb4e71e5d804d","source archive identity")
         c.external.materialize(argparse.Namespace(provider_class="hosted_session",adapter="gcl-colab-cli-v0.7.4",
-                    source_payload_sha256=c.digest(source),parallelism=2,output=folder))
+                    source_payload_sha256=c.digest(source),parallelism=REMOTE_WIDTH,output=folder))
     m=c.read(folder/"MANIFEST.json")
     c.external.validate_manifest_against_profile(m,c.external.load_json(c.external.PROFILE_PATH))
-    check(m["operational_parameters"]["parallelism_ceiling"]==2 and m["provider"]["class"]=="hosted_session"
+    check(m["operational_parameters"]["parallelism_ceiling"]==REMOTE_WIDTH and m["provider"]["class"]=="hosted_session"
           and m["provider"]["adapter"]=="gcl-colab-cli-v0.7.4","provider manifest scope")
     return folder
 class Lane:
@@ -78,7 +79,7 @@ class Lane:
         self.folder=self.root/self.a/f"class-{self.k:03d}"
         self.folder.parent.mkdir(mode=0o700,exist_ok=True)
         self.pid=None;self.deadline=0;self.attempt=args.attempt;self.rows=0
-        self.status=self.root/f"colab-lane-{self.a}.json";self.stage=None
+        self.status=self.root/f"colab-lane-{self.a}-{args.slot}.json";self.stage=None
     def emit(self,phase,**kw):
         s.atomic(self.status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",class_id=s.key(self.a,self.k),
              session=self.name,provider_id=self.pid,phase=phase,verified_rows=self.rows,updated_utc=s.utc(),**kw))
@@ -111,7 +112,7 @@ class Lane:
         sessions=cli("sessions")
         check(f"[{self.name}]" not in sessions,"existing provider requires reconciliation")
         names=set(re.findall(r"\[([^\]]*(?:qtr|c90)[^\]]*)\]",sessions,re.I))
-        check(names<=set(b.COLAB_LANES.values()) and len(names)<2,"remote concurrency or ownership boundary")
+        check(names<=set(b.COLAB_LANES.values()) and len(names)<REMOTE_WIDTH,"remote concurrency or ownership boundary")
         balance,rate=budget(cli("usage"))
         check(balance>CREDIT_RESERVE,"compute credit reserve reached")
         self.emit("ALLOCATING")
@@ -359,8 +360,8 @@ else:print('LAUNCH_UNCONFIRMED')
         finally:os.close(lock)
 def rolling(args,manifest):
     root=args.work/"continuous"
-    lock=os.open(root/f"colab-rolling-{args.algebra}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
-    status=root/f"colab-lane-{args.algebra}.json"
+    lock=os.open(root/f"colab-rolling-{args.algebra}-{args.slot}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    status=root/f"colab-lane-{args.algebra}-{args.slot}.json"
     def state(phase,reason=None):
         s.atomic(status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",
             class_id=args.algebra,phase=phase,reason=reason,verified_rows=0,provider_id=None,
@@ -382,7 +383,7 @@ def rolling(args,manifest):
                 sup.inventory()
                 if sup.status["awaiting_admission"]>=s.BACKLOG:
                     state("ADMISSION_BACKPRESSURE","two completed classes awaiting review");time.sleep(60);continue
-                k=next_class(sup.index,args.algebra,root)
+                k=next_class(sup.index,args.algebra,root,args.slot,2)
                 if k is None:
                     state("LANE_COMPLETE");return
                 folder=root/args.algebra/f"class-{k:03d}"
@@ -419,6 +420,7 @@ def main():
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
     p.add_argument("--prepare",action="store_true")
     p.add_argument("--rolling",action="store_true")
+    p.add_argument("--slot",type=int,choices=(0,1),default=0)
     p.add_argument("--algebra",choices=tuple(ARTIFACTS));p.add_argument("--logical-class",type=int,default=2)
     p.add_argument("--attempt",type=int,choices=(1,2),default=1)
     a=p.parse_args();os.umask(0o077)
