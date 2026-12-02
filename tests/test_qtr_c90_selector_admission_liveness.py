@@ -50,3 +50,8 @@ class AdmissionLivenessTest(unittest.TestCase):
         root=P(__file__).resolve().parents[1]
         self.assertGreaterEqual(m.validate_protected_index(root),6)
         with self.assertRaises((KeyError,ValueError)):m.validate_new_reviews({"review":"NON_AUTHORING_READ_ONLY_ADVERSARY_AND_REFEREE_PASS"})
+    def test_rebound_runner_preserves_historical_admission_identity(self):
+        self.assertEqual(m.HYBRID_PIN,"81e199880c35494fe9f8a00b3c51b3615faf3e7a")
+        self.assertIn(m.HYBRID_PIN,m.ALLOWED_PINS)
+        self.assertIn(m.REBIND_PIN,m.ALLOWED_PINS)
+        self.assertNotEqual(m.HYBRID_PIN,m.REBIND_PIN)
