@@ -225,3 +225,25 @@ engineering-admission controller with explicit COLAB_PROVIDER_CUSTODY provenance
 No scientific promotion or independent execution attestation is implied.
 The initial remote allocation is bounded to those two classes, not unlimited
 remote replenishment. Release on terminal failure; preserve all verified batches.
+
+### Rolling Colab allocation (2026-12-02)
+
+Continuation: docket #114 comment 7346927880. Preserve historic class-002
+provider identities and the local receipts. Reserve soft-tropical and
+min-plus classes 003–255 for the two rolling Colab lanes; sum-product
+remains on CHAD. One exclusive algebra-lane lock and one class lock prevent
+duplicate ownership. Each lane selects its next pending class from the
+protected index, skips a durable completed class, preserves partial verified
+batches, and confirms release before any second attempt. Exhausted or
+ambiguous ownership stops that lane rather than resetting retry history.
+A complete 22-batch receipt set can be joined after interruption without
+another paid execution. Maintain two remote sessions at most, each with one
+worker, no new purchase, existing 3 GiB / 8 GiB guards and four-hour lease
+bound. Retain 5 CU as an operational credit reserve; check usage before each
+batch, and respect the existing two-class admission backpressure.
+Temporary binding checkouts live on the approved X: volume, not C:.
+Each class releases its provider before replenishment. Reuse the existing
+compact transport, frozen graphs, and deterministic admission pipeline.
+No scientific scoring, certification, or independent execution attestation.
+Higher remote concurrency is not authorized by this implementation alone;
+evaluate after an observed class-to-class replenishment and budget readback.

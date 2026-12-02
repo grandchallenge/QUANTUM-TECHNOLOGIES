@@ -172,12 +172,17 @@ def load_binding(path, expected_sha):
     b=read(path); a,c,i=b["algebra"],b["logical_class"],b["batch"]
     check(a in batches.GRAPHS and type(c) is int and 1<=c<256 and type(i) is int and 0<=i<22
           and b["count"]==min(16,347-i*16),"batch domain")
+    # Exact previously protected class-002 receipts retain their original
+    # transport identities; this exception never authorizes new allocation.
+    historical=(a,c) in (("soft_tropical_base_2",2),("min_plus_hamming",2)) and b.get("protected_head") in ("17efee50e2c62b63d6ae959770d877b108e84a63","980d518bf5119350ded4da0741c375744534cd06","4c9554487262652077e1b7c0ec57b480eff42fe7","0c3a442dfabb5e81853bf63089fabc8fd92bb00f") and b.get("batch_tool_sha256")=="ac21109b11ec8578c9ea65d40cd904649cb60655aeefed04df152f68cde816e9"
+    worker_sha=("18c5ee050a635876c426400e08109e26c3e32f6f9ae2f913b8a8c4806f1ac6f6" if historical else digest(P(__file__).resolve()))
+    batch_sha=("ac21109b11ec8578c9ea65d40cd904649cb60655aeefed04df152f68cde816e9" if historical else digest(P(batches.__file__).resolve()))
     for k,v in {"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","profile_sha256":digest(PROFILE),
                 "source_head":batches.HEAD,"activation_head":batches.ACTIVATION,
                 "source_sha256":SOURCE_SHA,"evaluator_sha256":BINARY_SHA,
                 "graph_sha256":batches.GRAPHS[a][1],"worker_ceiling_bytes":CAP,"host_reserve_bytes":RESERVE,
-                "worker_script_sha256":digest(P(__file__).resolve()),
-                "batch_tool_sha256":digest(P(batches.__file__).resolve()),
+                "worker_script_sha256":worker_sha,
+                "batch_tool_sha256":batch_sha,
                 "external_tool_sha256":digest(P(external.__file__).resolve()),
                 "quality_exposed":False,"campaign_admission":False}.items():
         check(b.get(k)==v,"binding identity drift: "+k)
@@ -247,6 +252,7 @@ def check_memory_guard(output, binding_sha, phase, available_bytes, minimum, pea
 
 def run(binding, binding_sha, evaluator, graph, selectors, output):
     b=load_binding(binding,binding_sha)
+    check(b["worker_script_sha256"]==digest(P(__file__).resolve()) and b["batch_tool_sha256"]==digest(P(batches.__file__).resolve()),"historical binding is replay-only")
     identity=[file_identity(x) for x in (evaluator,graph,selectors)]
     check(digest(evaluator)==BINARY_SHA and digest(graph)==b["graph_sha256"]
           and digest(selectors)==b["selectors_sha256"],"staged artifact drift")

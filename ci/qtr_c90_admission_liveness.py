@@ -12,7 +12,7 @@ HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
 REBIND_PIN="8a31d7d543e42f3bf326329963daa4ebdef559df"
 ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN)
 ALG="sum_product_bsc_p_0_1"
-COLAB_PAIRS={("soft_tropical_base_2",2),("min_plus_hamming",2)}
+COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 def read(f):return json.loads(f.read_bytes())
