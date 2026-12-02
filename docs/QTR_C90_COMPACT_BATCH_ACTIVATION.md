@@ -282,4 +282,4 @@ Keep the protected historical profile/worker digests replay-only.
 Four high-RAM sessions could provide up to 32 remote native evaluators,
 but this is a capacity target, not a measured result. Provider availability,
 per-instance throughput and the shared admission pipeline remain empirical
-constraints. Do not interrupt the current width-two provider leases.
+constraints. For the authorized saturation cutover, drain each current width-two provider at a verified batch boundary, with no unreturned launched batch, confirmed exact provider release, and preserved original attempt history. Resume only pending batches under the remaining attempt allowance. Never discard or interrupt an in-flight evaluator.
