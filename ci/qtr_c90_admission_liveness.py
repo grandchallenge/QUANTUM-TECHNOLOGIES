@@ -10,7 +10,8 @@ PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 PARALLEL_PIN="2f78b78936bd5f97f4239ce947d26075777d56e7"
 HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
 REBIND_PIN="8a31d7d543e42f3bf326329963daa4ebdef559df"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN)
+ROLLING_PIN="07c143c945124dab4fee71d2121c5c86d470099b"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -394,7 +395,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+REBIND_PIN and git(x.runner,"rev-parse","HEAD")==REBIND_PIN,"pinned continuity-rebound runner checkout")
+    require(x.runner.name=="continuous-protected-"+ROLLING_PIN and git(x.runner,"rev-parse","HEAD")==ROLLING_PIN,"pinned continuity-rebound runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")
