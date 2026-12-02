@@ -9,7 +9,8 @@ DIR="evidence/c90-continuous-admissions"
 PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 PARALLEL_PIN="2f78b78936bd5f97f4239ce947d26075777d56e7"
 HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN)
+REBIND_PIN="8a31d7d543e42f3bf326329963daa4ebdef559df"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={("soft_tropical_base_2",2),("min_plus_hamming",2)}
 def require(ok,msg):
@@ -393,7 +394,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+HYBRID_PIN and git(x.runner,"rev-parse","HEAD")==HYBRID_PIN,"pinned parallel runner checkout")
+    require(x.runner.name=="continuous-protected-"+REBIND_PIN and git(x.runner,"rev-parse","HEAD")==REBIND_PIN,"pinned continuity-rebound runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")

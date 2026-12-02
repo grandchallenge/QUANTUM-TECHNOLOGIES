@@ -168,3 +168,16 @@ independent execution, scientific promotion, certification, or new
 resource authorization is implied. Agents must not compete with this
 writer; actual governance/evidence exceptions retain their normal review
 route. No new background numerical worker is created by this controller.
+
+### Protected continuity-policy cutover
+
+The PR172 root instruction update changed the conservative execution
+closure and stopped the hybrid supervisor on 2026-12-02. Its numerical
+sources, graph/evaluator identities and allocation had not changed.
+Resume only using the newly protected rebound runner pin. Preserve the
+original closure guard, historical local receipts and exact hybrid-provider
+closure, including resource limits and no-promotion flags. Prior completed
+admissions remain valid; do not rerun already completed selectors. Drain
+the old admission writer before switching to the new protected controller.
+This is a compatibility and deployment repair, not authorization for new
+provider lanes or additional resources.
