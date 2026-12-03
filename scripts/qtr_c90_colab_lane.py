@@ -48,7 +48,7 @@ def next_class(index,a,root,slot=0,width=1):
         if j["algebra"]!=a or (a,k) not in b.COLAB_LANES or (k-3)%width!=slot:continue
         folder=root/a/f"class-{k:03d}"
         if (folder/"completion.json").exists():continue
-        # Do not silently skip unresolved ownership or exhausted attempts.
+        if (folder/"blocked.json").exists():continue
         return k
     return None
 
@@ -59,6 +59,41 @@ def next_attempt(folder,name):
         release=stage/"release-readback.txt"
         check(release.is_file() and f"[{name}]" not in release.read_text(),"previous allocation release unconfirmed")
     raise ValueError("two provider attempts exhausted")
+
+def launch_code(rp,bs,worker):
+    return f"""from pathlib import Path
+import subprocess,sys,os,hashlib
+p=Path({rp!r})
+assert hashlib.sha256((p/'binding.json').read_bytes()).hexdigest()=={bs!r}
+try:
+ with (p/'launched').open('x') as f:f.write({bs!r});f.flush();os.fsync(f.fileno())
+except FileExistsError:
+ assert (p/'launched').read_text()=={bs!r}
+ print('EXACT_LAUNCH_ALREADY_CLAIMED')
+else:
+ with (p/'worker.log').open('xb') as f:
+  proc=subprocess.Popen([sys.executable,'-c',{worker!r}],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+ (p/'worker.pid').write_text(str(proc.pid))
+ print('NATIVE_WORKER_STARTED',proc.pid)
+"""
+
+def quarantine_exhausted(folder,a,k,name):
+    # A released class that exhausted its allowance must not stop unrelated
+    # work. Do not reset its attempts, discard evidence or imply completion.
+    check(f"[{name}]" not in cli("sessions"),"existing provider requires reconciliation")
+    releases=[]
+    for n in (1,2):
+        p=folder/f"provider-attempt-{n}"/"release-readback.txt"
+        check(p.is_file() and f"[{name}]" not in p.read_text(),"previous allocation release unconfirmed")
+        releases.append(c.digest(p))
+    receipts=sorted(folder.glob("batch-*.verified.json"))
+    check(len(receipts)<22,"complete receipt set requires recovery, not quarantine")
+    record=dict(status="CLASS_BLOCKED",class_id=s.key(a,k),
+        reason="two provider attempts exhausted; separately governed recovery required",
+        utc=s.utc(),release_sha256=releases,retained_batches=len(receipts),
+        retained_receipt_sha256=[c.digest(p) for p in receipts])
+    c.write(folder/"blocked.json",record)
+    return record
 
 def prepare_manifest(d):
     folder=d/"hybrid-external-jobs-width4"
@@ -247,8 +282,13 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
                 if attempt==2:raise
                 time.sleep(3)
         rp=f"{REMOTE}/batch-{i:03d}"
-        out=self.exec(f"from pathlib import Path\np=Path({rp!r});p.mkdir(mode=0o700)\nprint('BATCH_DIRECTORY_READY')",q)
-        check("BATCH_DIRECTORY_READY" in out,"remote batch directory")
+        for retry in range(3):
+            try:
+                out=self.exec(f"from pathlib import Path\np=Path({rp!r});p.mkdir(mode=0o700,exist_ok=True)\nassert not (p/'launched').exists()\nprint('BATCH_DIRECTORY_READY')",q)
+                check("BATCH_DIRECTORY_READY" in out,"remote batch directory");break
+            except (sp.SubprocessError,OSError):
+                if retry==2:raise
+                time.sleep(3)
         self.transfer("upload",q/"binding.json",rp+"/binding.json")
         self.transfer("upload",stem.with_suffix(".selectors.txt"),rp+"/selectors.txt")
         worker=f"""import subprocess,sys,os
@@ -258,16 +298,7 @@ cmd=[sys.executable,{(REMOTE+'/transport/scripts/qtr_c90_compact_batch.py')!r},'
 rc=subprocess.run(cmd,cwd={REMOTE+'/transport'!r}).returncode
 t=p/'exit.tmp';t.write_text(str(rc));os.replace(t,p/'exit')
 """
-        launch=f"""from pathlib import Path
-import subprocess,sys,os,hashlib
-p=Path({rp!r})
-assert hashlib.sha256((p/'binding.json').read_bytes()).hexdigest()=={bs!r}
-with (p/'launched').open('x') as f:f.write({bs!r});f.flush();os.fsync(f.fileno())
-with (p/'worker.log').open('xb') as f:
- proc=subprocess.Popen([sys.executable,'-c',{worker!r}],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
-(p/'worker.pid').write_text(str(proc.pid))
-print('NATIVE_WORKER_STARTED',proc.pid)
-"""
+        launch=launch_code(rp,bs,worker)
         self.emit("LAUNCHING",batch=i)
         try:(q/"launch.log").write_text(self.exec(launch,q,timeout=35))
         except (sp.SubprocessError,OSError) as exc:(q/"launch-uncertain.txt").write_text(type(exc).__name__)
@@ -280,7 +311,8 @@ elif (p/'worker.pid').is_file():
   x=Path('/proc/'+(p/'worker.pid').read_text()+'/stat').read_text().split(') ',1)[1].split()[0]
   print('RUNNING' if x!='Z' else 'TERMINAL_FAILURE')
  except FileNotFoundError:print('TERMINAL_FAILURE')
-else:print('LAUNCH_UNCONFIRMED')
+elif (p/'launched').is_file():print('LAUNCH_UNCONFIRMED')
+else:print('LAUNCH_NOT_CLAIMED')
 """
         uncertain=0
         while True:
@@ -294,7 +326,13 @@ else:print('LAUNCH_UNCONFIRMED')
                     try:self.transfer("download",rp+"/return/"+f,q/f)
                     except Exception:pass
                 raise ValueError("provider worker terminal failure")
-            if "LAUNCH_UNCONFIRMED" in markers:
+            if "LAUNCH_NOT_CLAIMED" in markers:
+                uncertain+=1;check(uncertain<3,"unreconciled remote launch")
+                # Same bytes and exclusive marker, so delayed first invocation
+                # and retry cannot both start an evaluator.
+                try:(q/f"launch-retry-{uncertain}.log").write_text(self.exec(launch,q,timeout=35))
+                except (sp.SubprocessError,OSError):pass
+            elif "LAUNCH_UNCONFIRMED" in markers:
                 uncertain+=1;check(uncertain<3,"unreconciled remote launch")
             elif "RUNNING" in markers:
                 uncertain=0;self.emit("RUNNING",batch=i)
@@ -426,7 +464,11 @@ def rolling(args,manifest):
                     state("ADMISSION_BACKPRESSURE","two completed classes awaiting review");time.sleep(60);continue
                 k=next_class(sup.index,args.algebra,root,args.slot,2)
                 if k is None:
-                    state("LANE_COMPLETE");return
+                    unresolved=any(j["algebra"]==args.algebra and (j["logical_class"]-3)%2==args.slot
+                        and (root/args.algebra/f"class-{j['logical_class']:03d}"/"blocked.json").is_file()
+                        for j in sup.index["work_units"])
+                    state("BLOCKED" if unresolved else "LANE_COMPLETE",
+                          "quarantined classes require separate recovery" if unresolved else None);return
                 folder=root/args.algebra/f"class-{k:03d}"
                 name=b.COLAB_LANES[args.algebra,k]
                 check(f"[{name}]" not in cli("sessions"),"existing provider requires reconciliation")
@@ -435,7 +477,13 @@ def rolling(args,manifest):
                     m=sup.plan(args.algebra,k,folder)
                     sup.complete(args.algebra,k,folder,m,sup.census(args.algebra,k))
                     failures=0;continue
-                args.logical_class=k;args.attempt=next_attempt(folder,name)
+                args.logical_class=k
+                try:args.attempt=next_attempt(folder,name)
+                except ValueError as exc:
+                    if str(exc)!="two provider attempts exhausted":raise
+                    record=quarantine_exhausted(folder,args.algebra,k,name)
+                    state("CLASS_QUARANTINED",record["class_id"]+"; "+str(record["retained_batches"])+" verified batches retained")
+                    continue
                 # One lane per algebra and one class lock inside Lane.run.
                 lane=Lane(args)
                 lane.run(manifest)

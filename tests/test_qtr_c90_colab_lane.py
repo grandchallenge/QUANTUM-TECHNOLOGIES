@@ -90,3 +90,40 @@ class ColabLaneTests(unittest.TestCase):
                 x.parallel_batches(m,None)
             self.assertEqual(x.rows,347);self.assertEqual(sorted(i for i,slot,n in seen),list(range(22)))
             self.assertEqual([lane.c.read(root/f"group-{i:03d}.json")["width"] for i in (0,8,16)],[8,8,6])
+
+    def test_quarantine_released_exhaustion_advances_only_eligible_class(self):
+        a="min_plus_hamming";name="gcl-qtr-min-003-rolling"
+        idx={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=lane.s.key(a,k)) for k in (3,4,5)]}
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);folder=root/a/"class-003";folder.mkdir(parents=True)
+            for n in (1,2):
+                p=folder/f"provider-attempt-{n}";p.mkdir();(p/"release-readback.txt").write_text("No active sessions found")
+            (folder/"batch-000.verified.json").write_text("{}")
+            with patch.object(lane,"cli",return_value=f"[{name}] m-test"):
+                with self.assertRaisesRegex(ValueError,"reconciliation"):lane.quarantine_exhausted(folder,a,3,name)
+            self.assertFalse((folder/"blocked.json").exists())
+            with patch.object(lane,"cli",return_value="No active sessions found"):
+                record=lane.quarantine_exhausted(folder,a,3,name)
+            self.assertEqual(record["retained_batches"],1)
+            self.assertEqual(len(record["release_sha256"]),2)
+            self.assertEqual(lane.next_class(idx,a,root,0,2),5)
+            self.assertEqual(lane.next_class(idx,a,root,1,2),4)
+            with self.assertRaisesRegex(ValueError,"exhausted"):lane.next_attempt(folder,name)
+
+    def test_launch_retry_uses_exact_once_marker(self):
+        import hashlib, subprocess, time
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);raw=b"binding";(root/"binding.json").write_bytes(raw)
+            digest=hashlib.sha256(raw).hexdigest()
+            worker="from pathlib import Path; Path("+repr(str(root/"executed"))+").open('x').close()"
+            code=lane.launch_code(str(root),digest,worker)
+            first=subprocess.check_output([sys.executable,"-c",code],text=True)
+            second=subprocess.check_output([sys.executable,"-c",code],text=True)
+            self.assertIn("NATIVE_WORKER_STARTED",first)
+            self.assertIn("EXACT_LAUNCH_ALREADY_CLAIMED",second)
+            for _ in range(30):
+                if (root/"executed").exists():break
+                time.sleep(.1)
+            self.assertTrue((root/"executed").is_file())
+            self.assertEqual((root/"launched").read_text(),digest)
+            self.assertEqual((root/"worker.log").read_text(),"")
