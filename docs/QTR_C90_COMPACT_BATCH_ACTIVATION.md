@@ -301,3 +301,17 @@ requests when live readback proves no launch marker. The exclusive
 binding-digest marker prevents two delayed or repeated requests from
 starting duplicate evaluators. A claimed launch without reconciled PID
 or receipt remains a custody failure, never permission to duplicate it.
+
+### Prospective provider allocation-refusal accounting
+
+An explicit CLI `Allocation refused (precondition failed)` response followed
+by exact named-session absence is a capacity wait, not a computational lease.
+Only the current request may be classified this way, before allocation or
+batch evidence exists. Preserve the request and absence bytes and hashes in
+an append-only refusal directory; apply a shared 300-second capacity cooldown,
+released earlier only on a lower active-session count. A crash before the
+atomic rename, an ambiguous response or an observed allocation retains the
+ordinary numbered attempt and existing reconciliation requirements. Never
+reclassify historical numbered attempts or remove historical quarantines via
+this path. Existing exhausted classes require separately authorized recovery.
+No evaluator, corpus, selector, resource cap, scoring, or admission rule changes.
