@@ -51,3 +51,79 @@ class ColabLaneTests(unittest.TestCase):
     def test_budget_parse(self):
         self.assertEqual(lane.budget("Current balance: 198.51 compute units\nUsage rate: 0.52/hr"),(198.51,.52))
         with self.assertRaises(ValueError):lane.budget("unavailable")
+
+    def test_four_slots_partition(self):
+        a="min_plus_hamming"
+        idx={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=lane.s.key(a,k)) for k in range(3,256)]}
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            self.assertEqual(lane.next_class(idx,a,root,0,2),3)
+            self.assertEqual(lane.next_class(idx,a,root,1,2),4)
+            f=root/a/"class-003";f.mkdir(parents=True);(f/"completion.json").write_text("{}")
+            self.assertEqual(lane.next_class(idx,a,root,0,2),5)
+            self.assertEqual(lane.next_class(idx,a,root,1,2),4)
+        self.assertEqual(lane.REMOTE_WIDTH,4)
+
+    def test_resource_width(self):
+        c=lane.c
+        self.assertEqual(c.safe_width(8,48*2**30),8)
+        self.assertEqual(c.safe_width(8,20*2**30),4)
+        self.assertEqual(c.safe_width(2,48*2**30),2)
+        self.assertEqual(c.safe_width(8,10*2**30),0)
+        for n in (2,4,8):
+            self.assertTrue(c.valid_width(dict(workers_on_session=n,worker_slot=n-1)))
+            self.assertFalse(c.valid_width(dict(workers_on_session=n,worker_slot=n)))
+        self.assertFalse(c.valid_width(dict(workers_on_session=9,worker_slot=0)))
+    def test_parallel_batches_disjoint(self):
+        from threading import Barrier,RLock
+        import time
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            x=lane.Lane.__new__(lane.Lane)
+            x.folder=x.stage=root;x.deadline=time.time()+3600;x.rows=0;x.active=set();x.mutex=RLock()
+            m={"entries":[dict(count=min(16,347-i*16)) for i in range(22)]}
+            seen=[];gates={0:Barrier(8,timeout=3),1:Barrier(8,timeout=3),2:Barrier(6,timeout=3)}
+            def batch(i,m,manifest,slot):
+                with x.mutex:seen.append((i,slot,x.width))
+                gates[i//8].wait()
+            with patch.object(x,"resource_width",return_value=(8,dict(cpus=8,available_bytes=48*2**30))),patch.object(x,"emit"),patch.object(x,"batch",side_effect=batch):
+                x.parallel_batches(m,None)
+            self.assertEqual(x.rows,347);self.assertEqual(sorted(i for i,slot,n in seen),list(range(22)))
+            self.assertEqual([lane.c.read(root/f"group-{i:03d}.json")["width"] for i in (0,8,16)],[8,8,6])
+
+    def test_quarantine_released_exhaustion_advances_only_eligible_class(self):
+        a="min_plus_hamming";name="gcl-qtr-min-003-rolling"
+        idx={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=lane.s.key(a,k)) for k in (3,4,5)]}
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);folder=root/a/"class-003";folder.mkdir(parents=True)
+            for n in (1,2):
+                p=folder/f"provider-attempt-{n}";p.mkdir();(p/"release-readback.txt").write_text("No active sessions found")
+            (folder/"batch-000.verified.json").write_text("{}")
+            with patch.object(lane,"cli",return_value=f"[{name}] m-test"):
+                with self.assertRaisesRegex(ValueError,"reconciliation"):lane.quarantine_exhausted(folder,a,3,name)
+            self.assertFalse((folder/"blocked.json").exists())
+            with patch.object(lane,"cli",return_value="No active sessions found"):
+                record=lane.quarantine_exhausted(folder,a,3,name)
+            self.assertEqual(record["retained_batches"],1)
+            self.assertEqual(len(record["release_sha256"]),2)
+            self.assertEqual(lane.next_class(idx,a,root,0,2),5)
+            self.assertEqual(lane.next_class(idx,a,root,1,2),4)
+            with self.assertRaisesRegex(ValueError,"exhausted"):lane.next_attempt(folder,name)
+
+    def test_launch_retry_uses_exact_once_marker(self):
+        import hashlib, subprocess, time
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);raw=b"binding";(root/"binding.json").write_bytes(raw)
+            digest=hashlib.sha256(raw).hexdigest()
+            worker="from pathlib import Path; Path("+repr(str(root/"executed"))+").open('x').close()"
+            code=lane.launch_code(str(root),digest,worker)
+            first=subprocess.check_output([sys.executable,"-c",code],text=True)
+            second=subprocess.check_output([sys.executable,"-c",code],text=True)
+            self.assertIn("NATIVE_WORKER_STARTED",first)
+            self.assertIn("EXACT_LAUNCH_ALREADY_CLAIMED",second)
+            for _ in range(30):
+                if (root/"executed").exists():break
+                time.sleep(.1)
+            self.assertTrue((root/"executed").is_file())
+            self.assertEqual((root/"launched").read_text(),digest)
+            self.assertEqual((root/"worker.log").read_text(),"")

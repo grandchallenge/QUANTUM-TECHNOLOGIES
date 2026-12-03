@@ -26,6 +26,10 @@ BINARY_SHA = "e9c63b0d329e165cf96a1de37ee324f52ed35a95201dae347c4c6a4a3f35384c"
 QUAL_HEAD = "9422215904e9efffbf9c1d6aed16480b91fc5d35"
 RESERVE = 8 * 2**30
 CAP = 3 * 2**30
+MAX_WORKERS = 8
+LEGACY_PROFILE_SHA = "e27317f3a2c80b7975d57e3acf1fe4f7e0d26aaca6960e0a21a81da410b963ae"
+ROLLING_WORKER_SHA = "281cf8c8d0cd54ecdbe346d82644a5b1b59110f00abe1c6935fe3bf3d3c010e6"
+ROLLING_BATCH_SHA = "61a340df8827f84e6b41807d86a83bda2a5d9c1abd6b098119797ae8f508fe44"
 HEX = re.compile(r"^[0-9a-f]{64}$")
 HEAD = re.compile(r"^[0-9a-f]{40}$")
 
@@ -54,7 +58,7 @@ def profile():
         "activation_head": batches.ACTIVATION,
         "source_sha256": SOURCE_SHA, "binary_sha256": BINARY_SHA,
         "worker_ceiling_bytes": CAP, "host_reserve_bytes": RESERVE,
-        "maximum_workers_per_provider_session": 1,
+        "maximum_workers_per_provider_session": MAX_WORKERS,
         "external_parallelism_ceiling": 48, "max_attempts_per_work_unit": 2,
         "batch_size": 16, "quality_exposed": False,
         "scientific_semantics_changed": False, "campaign_admission": False,
@@ -97,6 +101,27 @@ def frozen_inputs(folder, source, algebra, cls):
                   "frozen batch input mismatch")
         return m
 
+def valid_width(l):
+    n=l.get("workers_on_session")
+    return type(n) is int and 1<=n<=MAX_WORKERS and (n==1 or
+        type(l.get("worker_slot")) is int and 0<=l["worker_slot"]<n)
+
+def cpu_capacity():
+    cpus=len(os.sched_getaffinity(0))
+    try:
+        quota,period=P("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota!="max":cpus=min(cpus,max(1,int(quota)//int(period)))
+    except FileNotFoundError:
+        try:
+            quota=int(P("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text())
+            period=int(P("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text())
+            if quota>0:cpus=min(cpus,max(1,quota//period))
+        except FileNotFoundError:pass
+    return cpus
+
+def safe_width(cpus,available_bytes):
+    return max(0,min(MAX_WORKERS,cpus,(available_bytes-RESERVE)//CAP))
+
 def lease_check(l, job, manifest, now, *, live):
     check(l.get("record_type")=="QTR_C90_PROVIDER_BATCH_LEASE/1"
           and l.get("manifest_sha256")==job["manifest_sha256"]
@@ -105,7 +130,7 @@ def lease_check(l, job, manifest, now, *, live):
           and l.get("adapter")==manifest["provider"]["adapter"]
           and l.get("provider_class")!="local_batch"
           and l.get("repository_write_credentials") is False
-          and l.get("workers_on_session")==1
+          and valid_width(l)
           and type(l.get("attempt")) is int
           and 1<=l["attempt"]<=manifest["retry_policy"]["max_attempts"]
           and isinstance(l.get("provider_execution_id"),str) and l["provider_execution_id"].strip()
@@ -177,7 +202,11 @@ def load_binding(path, expected_sha):
     historical=(a,c) in (("soft_tropical_base_2",2),("min_plus_hamming",2)) and b.get("protected_head") in ("17efee50e2c62b63d6ae959770d877b108e84a63","980d518bf5119350ded4da0741c375744534cd06","4c9554487262652077e1b7c0ec57b480eff42fe7","0c3a442dfabb5e81853bf63089fabc8fd92bb00f") and b.get("batch_tool_sha256")=="ac21109b11ec8578c9ea65d40cd904649cb60655aeefed04df152f68cde816e9"
     worker_sha=("18c5ee050a635876c426400e08109e26c3e32f6f9ae2f913b8a8c4806f1ac6f6" if historical else digest(P(__file__).resolve()))
     batch_sha=("ac21109b11ec8578c9ea65d40cd904649cb60655aeefed04df152f68cde816e9" if historical else digest(P(batches.__file__).resolve()))
-    for k,v in {"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","profile_sha256":digest(PROFILE),
+    rolling_history=(a in ("soft_tropical_base_2","min_plus_hamming") and c>=3 and
+        b.get("worker_script_sha256")==ROLLING_WORKER_SHA and b.get("batch_tool_sha256")==ROLLING_BATCH_SHA and b.get("lease",{}).get("workers_on_session")==1)
+    if rolling_history:worker_sha=ROLLING_WORKER_SHA;batch_sha=ROLLING_BATCH_SHA
+    expected_profile=LEGACY_PROFILE_SHA if historical or rolling_history else digest(PROFILE)
+    for k,v in {"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","profile_sha256":expected_profile,
                 "source_head":batches.HEAD,"activation_head":batches.ACTIVATION,
                 "source_sha256":SOURCE_SHA,"evaluator_sha256":BINARY_SHA,
                 "graph_sha256":batches.GRAPHS[a][1],"worker_ceiling_bytes":CAP,"host_reserve_bytes":RESERVE,
@@ -192,14 +221,21 @@ def load_binding(path, expected_sha):
     l=b["lease"]
     check(l["batch"]==i and l["work_unit_id"]==external.work_unit_id(a,c)
           and l["manifest_sha256"]==b["external_manifest_sha256"]
-          and l["workers_on_session"]==1 and l["repository_write_credentials"] is False
+          and valid_width(l) and l["repository_write_credentials"] is False
           and l["provider_class"]!="local_batch"
           and 0<l["deadline_epoch"]-l["not_before_epoch"]<=86400
           and type(l["attempt"]) is int and 1<=l["attempt"]<=2,"lease drift")
     return b
 
 def available():
-    return int(re.search(r"^MemAvailable:\s+(\d+)",P("/proc/meminfo").read_text(),re.M).group(1))*1024
+    available_bytes=int(re.search(r"^MemAvailable:\s+(\d+)",P("/proc/meminfo").read_text(),re.M).group(1))*1024
+    try:
+        limit=P("/sys/fs/cgroup/memory.max").read_text().strip()
+        if limit!="max":available_bytes=min(available_bytes,max(0,int(limit)-int(P("/sys/fs/cgroup/memory.current").read_text())))
+    except FileNotFoundError:
+        try:available_bytes=min(available_bytes,max(0,int(P("/sys/fs/cgroup/memory/memory.limit_in_bytes").read_text())-int(P("/sys/fs/cgroup/memory/memory.usage_in_bytes").read_text())))
+        except FileNotFoundError:pass
+    return available_bytes
 
 def file_identity(path):
     x=path.stat()
@@ -252,7 +288,7 @@ def check_memory_guard(output, binding_sha, phase, available_bytes, minimum, pea
 
 def run(binding, binding_sha, evaluator, graph, selectors, output):
     b=load_binding(binding,binding_sha)
-    check(b["worker_script_sha256"]==digest(P(__file__).resolve()) and b["batch_tool_sha256"]==digest(P(batches.__file__).resolve()),"historical binding is replay-only")
+    check(b["profile_sha256"]==digest(PROFILE) and b["worker_script_sha256"]==digest(P(__file__).resolve()) and b["batch_tool_sha256"]==digest(P(batches.__file__).resolve()),"historical binding is replay-only")
     identity=[file_identity(x) for x in (evaluator,graph,selectors)]
     check(digest(evaluator)==BINARY_SHA and digest(graph)==b["graph_sha256"]
           and digest(selectors)==b["selectors_sha256"],"staged artifact drift")
@@ -261,7 +297,21 @@ def run(binding, binding_sha, evaluator, graph, selectors, output):
     lock_path=P("/tmp")/f"gcl-qtr-c90-compact-{os.getuid()}.lock"
     fd=os.open(lock_path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,"r+") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        # Legacy single-worker mode is exclusive with all parallel slots.
+        n=b["lease"]["workers_on_session"]
+        fcntl.flock(lock,(fcntl.LOCK_EX if n==1 else fcntl.LOCK_SH)|fcntl.LOCK_NB)
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            lockfds=[lock.fileno()]
+            if n>1:
+                # Eight globally unique slots, independent of the requested width.
+                slot=b["lease"]["worker_slot"]
+                sf=stack.enter_context(os.fdopen(os.open(str(lock_path)+f".slot-{slot}",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),"r+"))
+                fcntl.flock(sf,fcntl.LOCK_EX|fcntl.LOCK_NB);lockfds.append(sf.fileno())
+                check(n<=cpu_capacity(),"provider CPU entitlement fell below lease width")
+            _run_bound(b,binding_sha,evaluator,graph,selectors,output,identity,tuple(lockfds))
+
+def _run_bound(b,binding_sha,evaluator,graph,selectors,output,identity,lockfds):
         started=int(time.time());check_time(b,started,started)
         pre=available();check(pre>=CAP+RESERVE,"insufficient host memory for compact worker plus reserve")
         output.mkdir(mode=0o700,parents=False,exist_ok=False)
@@ -269,7 +319,7 @@ def run(binding, binding_sha, evaluator, graph, selectors, output):
         with partial.open("xb") as out,err.open("xb") as log:
             proc=subprocess.Popen(["/usr/bin/time","-v","-o",str(timing),str(evaluator.resolve()),
                 "--native",str(graph.resolve()),"--selectors",str(selectors.resolve())],
-                stdout=out,stderr=log,start_new_session=True,env={**os.environ,"LC_ALL":"C"})
+                stdout=out,stderr=log,start_new_session=True,pass_fds=lockfds,env={**os.environ,"LC_ALL":"C"})
             try:
                 while proc.poll() is None:
                     current=available();minimum=min(minimum,current)

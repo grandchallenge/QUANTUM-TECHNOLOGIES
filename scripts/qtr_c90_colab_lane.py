@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Rolling bounded Colab class allocations; existing compact worker."""
 import argparse, fcntl, hashlib, os, pathlib, re, subprocess as sp, sys, tempfile, time, uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import RLock
 import qtr_c90_continuous as s
 c=s.c;b=s.b;P=pathlib.Path;ROOT=c.ROOT
 ARTIFACTS={
@@ -8,6 +10,7 @@ ARTIFACTS={
  "min_plus_hamming":(10442143252,"6b9c94bd62cd4b3818396bc2c48b66cfe63958d37ce8d5ab2b846d0fb701d38f")}
 REMOTE="/content/gcl-c90-lane"
 CREDIT_RESERVE=5.0
+REMOTE_WIDTH=4
 MAX_LEASE_SECONDS=4*3600
 FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
 TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
@@ -39,13 +42,13 @@ def budget(text):
     check(match and rate,"compute budget readback")
     return float(match[1]),float(rate[1])
 
-def next_class(index,a,root):
+def next_class(index,a,root,slot=0,width=1):
     for j in sorted(index["work_units"],key=lambda j:j["logical_class"]):
         k=j["logical_class"]
-        if j["algebra"]!=a or (a,k) not in b.COLAB_LANES:continue
+        if j["algebra"]!=a or (a,k) not in b.COLAB_LANES or (k-3)%width!=slot:continue
         folder=root/a/f"class-{k:03d}"
         if (folder/"completion.json").exists():continue
-        # Do not silently skip unresolved ownership or exhausted attempts.
+        if (folder/"blocked.json").exists():continue
         return k
     return None
 
@@ -57,16 +60,51 @@ def next_attempt(folder,name):
         check(release.is_file() and f"[{name}]" not in release.read_text(),"previous allocation release unconfirmed")
     raise ValueError("two provider attempts exhausted")
 
+def launch_code(rp,bs,worker):
+    return f"""from pathlib import Path
+import subprocess,sys,os,hashlib
+p=Path({rp!r})
+assert hashlib.sha256((p/'binding.json').read_bytes()).hexdigest()=={bs!r}
+try:
+ with (p/'launched').open('x') as f:f.write({bs!r});f.flush();os.fsync(f.fileno())
+except FileExistsError:
+ assert (p/'launched').read_text()=={bs!r}
+ print('EXACT_LAUNCH_ALREADY_CLAIMED')
+else:
+ with (p/'worker.log').open('xb') as f:
+  proc=subprocess.Popen([sys.executable,'-c',{worker!r}],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+ (p/'worker.pid').write_text(str(proc.pid))
+ print('NATIVE_WORKER_STARTED',proc.pid)
+"""
+
+def quarantine_exhausted(folder,a,k,name):
+    # A released class that exhausted its allowance must not stop unrelated
+    # work. Do not reset its attempts, discard evidence or imply completion.
+    check(f"[{name}]" not in cli("sessions"),"existing provider requires reconciliation")
+    releases=[]
+    for n in (1,2):
+        p=folder/f"provider-attempt-{n}"/"release-readback.txt"
+        check(p.is_file() and f"[{name}]" not in p.read_text(),"previous allocation release unconfirmed")
+        releases.append(c.digest(p))
+    receipts=sorted(folder.glob("batch-*.verified.json"))
+    check(len(receipts)<22,"complete receipt set requires recovery, not quarantine")
+    record=dict(status="CLASS_BLOCKED",class_id=s.key(a,k),
+        reason="two provider attempts exhausted; separately governed recovery required",
+        utc=s.utc(),release_sha256=releases,retained_batches=len(receipts),
+        retained_receipt_sha256=[c.digest(p) for p in receipts])
+    c.write(folder/"blocked.json",record)
+    return record
+
 def prepare_manifest(d):
-    folder=d/"hybrid-external-jobs"
+    folder=d/"hybrid-external-jobs-width4"
     if not folder.exists():
         source=d/"frozen-orchestration.tar.gz"
         check(c.digest(source)=="af6d5fc7962937673d3eb29d123e9eee3c7621f7bf768c9a3dceb4e71e5d804d","source archive identity")
         c.external.materialize(argparse.Namespace(provider_class="hosted_session",adapter="gcl-colab-cli-v0.7.4",
-                    source_payload_sha256=c.digest(source),parallelism=2,output=folder))
+                    source_payload_sha256=c.digest(source),parallelism=REMOTE_WIDTH,output=folder))
     m=c.read(folder/"MANIFEST.json")
     c.external.validate_manifest_against_profile(m,c.external.load_json(c.external.PROFILE_PATH))
-    check(m["operational_parameters"]["parallelism_ceiling"]==2 and m["provider"]["class"]=="hosted_session"
+    check(m["operational_parameters"]["parallelism_ceiling"]==REMOTE_WIDTH and m["provider"]["class"]=="hosted_session"
           and m["provider"]["adapter"]=="gcl-colab-cli-v0.7.4","provider manifest scope")
     return folder
 class Lane:
@@ -78,11 +116,14 @@ class Lane:
         self.folder=self.root/self.a/f"class-{self.k:03d}"
         self.folder.parent.mkdir(mode=0o700,exist_ok=True)
         self.pid=None;self.deadline=0;self.attempt=args.attempt;self.rows=0
-        self.status=self.root/f"colab-lane-{self.a}.json";self.stage=None
+        self.status=self.root/f"colab-lane-{self.a}-{args.slot}.json";self.stage=None;self.mutex=RLock();self.active=set();self.width=1
     def emit(self,phase,**kw):
-        s.atomic(self.status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",class_id=s.key(self.a,self.k),
-             session=self.name,provider_id=self.pid,phase=phase,verified_rows=self.rows,updated_utc=s.utc(),**kw))
-        print(phase,self.name,self.rows,flush=True)
+        with self.mutex:
+            if phase=="RUNNING":self.active.add(kw["batch"])
+            s.atomic(self.status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",class_id=s.key(self.a,self.k),
+                 session=self.name,provider_id=self.pid,phase=phase,verified_rows=self.rows,updated_utc=s.utc(),
+                 allocated_width=self.width,active_batches=sorted(self.active),**kw))
+            print(phase,self.name,self.rows,flush=True)
     def guard(self):
         check(time.time()<self.deadline,"provider lease deadline")
         return owned(self.name,self.pid)
@@ -111,7 +152,7 @@ class Lane:
         sessions=cli("sessions")
         check(f"[{self.name}]" not in sessions,"existing provider requires reconciliation")
         names=set(re.findall(r"\[([^\]]*(?:qtr|c90)[^\]]*)\]",sessions,re.I))
-        check(names<=set(b.COLAB_LANES.values()) and len(names)<2,"remote concurrency or ownership boundary")
+        check(names<=set(b.COLAB_LANES.values()) and len(names)<REMOTE_WIDTH,"remote concurrency or ownership boundary")
         balance,rate=budget(cli("usage"))
         check(balance>CREDIT_RESERVE,"compute credit reserve reached")
         self.emit("ALLOCATING")
@@ -185,12 +226,12 @@ assert int(next(x for x in Path('/proc/meminfo').read_text().splitlines() if x.s
 print('STAGED_HASHES_AND_MEMORY_PASS')
 """,self.stage,timeout=420)
         check("STAGED_HASHES_AND_MEMORY_PASS" in out,"post-stage guard");self.emit("STAGED")
-    def bind(self,i,q,manifest,readback):
+    def bind(self,i,q,manifest,readback,slot=0):
         self.sup.refresh();head=self.sup.remote;self.sup.census(self.a,self.k)
         job=manifest/"jobs"/f"{self.a}__class-{self.k:03d}.json";m=manifest/"MANIFEST.json"
         lease=dict(record_type="QTR_C90_PROVIDER_BATCH_LEASE/1",manifest_sha256=c.digest(m),
             work_unit_id=c.read(job)["work_unit_id"],batch=i,provider_class="hosted_session",adapter="gcl-colab-cli-v0.7.4",
-            provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=1,
+            provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=self.width,worker_slot=slot,
             repository_write_credentials=False,not_before_epoch=int(time.time()),deadline_epoch=self.deadline,
             provider_readback_sha256=c.digest(readback))
         c.write(q/"lease.json",lease)
@@ -209,7 +250,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
         self.sup.refresh();self.sup.census(self.a,self.k)
         stem=self.folder/f"batch-{i:03d}";bound=c.load_binding(q/"binding.json",c.digest(q/"binding.json"))
         s.local.git(ROOT,"merge-base","--is-ancestor",bound["protected_head"],self.sup.remote)
-        check(not s.local.git(ROOT,"diff","--name-only",self.sup.head,bound["protected_head"],"--","scripts","reference","execution").strip(),"binding closure drift")
+        check(s.provider_closure_compatible(self.sup.head,bound["protected_head"]),"binding closure drift")
         c.verify_returned(bound,c.digest(q/"binding.json"),stem.with_suffix(".selectors.txt"),
                    q/"rows.jsonl",q/"time.txt",q/"stderr.txt",q/"runtime.json")
         for name in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt"):
@@ -219,7 +260,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             b.verify(self.folder,i,self.w/"eval-compact",self.w/"graphs"/f"compiled-{self.a}.qtrbin",
                       compact_binding_sha=c.digest(q/"binding.json"),compact_runtime_sha=c.digest(q/"runtime.json"))
         self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i])
-    def batch(self,i,m,manifest):
+    def batch(self,i,m,manifest,slot=0):
         s.local.disk_guard(self.w)
         balance,_=budget(cli("usage"))
         check(balance>CREDIT_RESERVE,"compute credit reserve reached")
@@ -232,7 +273,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             binding_dir=q/f"bind-{attempt}";binding_dir.mkdir(mode=0o700)
             readback=binding_dir/"provider-readback.txt";readback.write_text(self.guard())
             try:
-                bs=self.bind(i,binding_dir,manifest,readback)
+                bs=self.bind(i,binding_dir,manifest,readback,slot)
                 for n in ("binding.json","lease.json","provider-readback.txt"):
                     if n=="provider-readback.txt":os.replace(binding_dir/n,q/n)
                     else:copy_exact(q/n,binding_dir/n)
@@ -241,8 +282,13 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
                 if attempt==2:raise
                 time.sleep(3)
         rp=f"{REMOTE}/batch-{i:03d}"
-        out=self.exec(f"from pathlib import Path\np=Path({rp!r});p.mkdir(mode=0o700)\nprint('BATCH_DIRECTORY_READY')",q)
-        check("BATCH_DIRECTORY_READY" in out,"remote batch directory")
+        for retry in range(3):
+            try:
+                out=self.exec(f"from pathlib import Path\np=Path({rp!r});p.mkdir(mode=0o700,exist_ok=True)\nassert not (p/'launched').exists()\nprint('BATCH_DIRECTORY_READY')",q)
+                check("BATCH_DIRECTORY_READY" in out,"remote batch directory");break
+            except (sp.SubprocessError,OSError):
+                if retry==2:raise
+                time.sleep(3)
         self.transfer("upload",q/"binding.json",rp+"/binding.json")
         self.transfer("upload",stem.with_suffix(".selectors.txt"),rp+"/selectors.txt")
         worker=f"""import subprocess,sys,os
@@ -252,16 +298,7 @@ cmd=[sys.executable,{(REMOTE+'/transport/scripts/qtr_c90_compact_batch.py')!r},'
 rc=subprocess.run(cmd,cwd={REMOTE+'/transport'!r}).returncode
 t=p/'exit.tmp';t.write_text(str(rc));os.replace(t,p/'exit')
 """
-        launch=f"""from pathlib import Path
-import subprocess,sys,os,hashlib
-p=Path({rp!r})
-assert hashlib.sha256((p/'binding.json').read_bytes()).hexdigest()=={bs!r}
-with (p/'launched').open('x') as f:f.write({bs!r});f.flush();os.fsync(f.fileno())
-with (p/'worker.log').open('xb') as f:
- proc=subprocess.Popen([sys.executable,'-c',{worker!r}],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
-(p/'worker.pid').write_text(str(proc.pid))
-print('NATIVE_WORKER_STARTED',proc.pid)
-"""
+        launch=launch_code(rp,bs,worker)
         self.emit("LAUNCHING",batch=i)
         try:(q/"launch.log").write_text(self.exec(launch,q,timeout=35))
         except (sp.SubprocessError,OSError) as exc:(q/"launch-uncertain.txt").write_text(type(exc).__name__)
@@ -274,7 +311,8 @@ elif (p/'worker.pid').is_file():
   x=Path('/proc/'+(p/'worker.pid').read_text()+'/stat').read_text().split(') ',1)[1].split()[0]
   print('RUNNING' if x!='Z' else 'TERMINAL_FAILURE')
  except FileNotFoundError:print('TERMINAL_FAILURE')
-else:print('LAUNCH_UNCONFIRMED')
+elif (p/'launched').is_file():print('LAUNCH_UNCONFIRMED')
+else:print('LAUNCH_NOT_CLAIMED')
 """
         uncertain=0
         while True:
@@ -288,7 +326,13 @@ else:print('LAUNCH_UNCONFIRMED')
                     try:self.transfer("download",rp+"/return/"+f,q/f)
                     except Exception:pass
                 raise ValueError("provider worker terminal failure")
-            if "LAUNCH_UNCONFIRMED" in markers:
+            if "LAUNCH_NOT_CLAIMED" in markers:
+                uncertain+=1;check(uncertain<3,"unreconciled remote launch")
+                # Same bytes and exclusive marker, so delayed first invocation
+                # and retry cannot both start an evaluator.
+                try:(q/f"launch-retry-{uncertain}.log").write_text(self.exec(launch,q,timeout=35))
+                except (sp.SubprocessError,OSError):pass
+            elif "LAUNCH_UNCONFIRMED" in markers:
                 uncertain+=1;check(uncertain<3,"unreconciled remote launch")
             elif "RUNNING" in markers:
                 uncertain=0;self.emit("RUNNING",batch=i)
@@ -296,7 +340,46 @@ else:print('LAUNCH_UNCONFIRMED')
             time.sleep(20)
         for f in FILES:self.transfer("download",rp+"/return/"+f,q/f)
         (q/"provider-return-readback.txt").write_text(self.guard())
-        self.accept(i,q,m)
+        with self.mutex:
+            self.accept(i,q,m)
+            self.active.discard(i)
+    def resource_width(self):
+        # Read actual runtime entitlement after staging, not an advertised shape.
+        out=self.exec(f"""import sys,json
+sys.path.insert(0,{(REMOTE+'/transport/scripts')!r})
+import qtr_c90_compact_batch as c
+print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.available())))
+""",self.stage)
+        lines=[x for x in out.splitlines() if x.startswith("QTR_RESOURCE ")]
+        check(len(lines)==1,"provider resource census missing")
+        info=__import__("json").loads(lines[0].split(" ",1)[1])
+        width=c.safe_width(info["cpus"],info["available_bytes"])
+        check(width>=1,"insufficient provider resource envelope")
+        return width,info
+    def parallel_batches(self,m,manifest):
+        pending=[i for i in range(22) if not (self.folder/f"batch-{i:03d}.verified.json").exists()]
+        while pending and self.deadline-time.time()>=900:
+            width,info=self.resource_width()
+            group=pending[:width];self.width=len(group)
+            start=time.monotonic();rows=0
+            self.emit("GROUP_ALLOCATED",resource_census=info)
+            # Unique slot per batch; wait for every future to settle before release.
+            with ThreadPoolExecutor(max_workers=self.width) as pool:
+                futures={pool.submit(self.batch,i,m,manifest,slot):i for slot,i in enumerate(group)}
+                errors=[]
+                for f in as_completed(futures):
+                    i=futures[f]
+                    try:f.result()
+                    except Exception as exc:errors.append(exc);continue
+                    rows+=m["entries"][i]["count"];self.rows+=m["entries"][i]["count"]
+                    self.emit("BATCH_VERIFIED",batch=i)
+                if errors:raise errors[0]
+            elapsed=time.monotonic()-start
+            record=dict(width=self.width,resource_census=info,batches=group,rows=rows,
+                elapsed_seconds=elapsed,selectors_per_hour=3600*rows/max(elapsed,0.001),finished_utc=s.utc())
+            c.write(self.stage/f"group-{group[0]:03d}.json",record)
+            self.emit("GROUP_VERIFIED",throughput=record)
+            pending=pending[len(group):]
     def release(self):
         if self.pid is None:return
         text=cli("sessions",timeout=30)
@@ -334,10 +417,7 @@ else:print('LAUNCH_UNCONFIRMED')
                         self.sup.provider_batch(self.a,self.k,self.folder,i,e);self.rows+=e["count"]
                 if self.rows<347:
                     self.allocate();self.stage_inputs()
-                    for i,e in enumerate(m["entries"]):
-                        if (self.folder/f"batch-{i:03d}.verified.json").exists():continue
-                        if self.deadline-time.time()<900:break
-                        self.batch(i,m,manifest);self.rows+=e["count"];self.emit("BATCH_VERIFIED",batch=i)
+                    self.parallel_batches(m,manifest)
                 self.release()
                 if self.rows==347:
                     self.emit("WAITING_ADMISSION_CAPACITY")
@@ -359,8 +439,8 @@ else:print('LAUNCH_UNCONFIRMED')
         finally:os.close(lock)
 def rolling(args,manifest):
     root=args.work/"continuous"
-    lock=os.open(root/f"colab-rolling-{args.algebra}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
-    status=root/f"colab-lane-{args.algebra}.json"
+    lock=os.open(root/f"colab-rolling-{args.algebra}-{args.slot}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    status=root/f"colab-lane-{args.algebra}-{args.slot}.json"
     def state(phase,reason=None):
         s.atomic(status,dict(record_type="QTR_C90_COLAB_LANE_STATUS/1",
             class_id=args.algebra,phase=phase,reason=reason,verified_rows=0,provider_id=None,
@@ -382,9 +462,13 @@ def rolling(args,manifest):
                 sup.inventory()
                 if sup.status["awaiting_admission"]>=s.BACKLOG:
                     state("ADMISSION_BACKPRESSURE","two completed classes awaiting review");time.sleep(60);continue
-                k=next_class(sup.index,args.algebra,root)
+                k=next_class(sup.index,args.algebra,root,args.slot,2)
                 if k is None:
-                    state("LANE_COMPLETE");return
+                    unresolved=any(j["algebra"]==args.algebra and (j["logical_class"]-3)%2==args.slot
+                        and (root/args.algebra/f"class-{j['logical_class']:03d}"/"blocked.json").is_file()
+                        for j in sup.index["work_units"])
+                    state("BLOCKED" if unresolved else "LANE_COMPLETE",
+                          "quarantined classes require separate recovery" if unresolved else None);return
                 folder=root/args.algebra/f"class-{k:03d}"
                 name=b.COLAB_LANES[args.algebra,k]
                 check(f"[{name}]" not in cli("sessions"),"existing provider requires reconciliation")
@@ -393,7 +477,13 @@ def rolling(args,manifest):
                     m=sup.plan(args.algebra,k,folder)
                     sup.complete(args.algebra,k,folder,m,sup.census(args.algebra,k))
                     failures=0;continue
-                args.logical_class=k;args.attempt=next_attempt(folder,name)
+                args.logical_class=k
+                try:args.attempt=next_attempt(folder,name)
+                except ValueError as exc:
+                    if str(exc)!="two provider attempts exhausted":raise
+                    record=quarantine_exhausted(folder,args.algebra,k,name)
+                    state("CLASS_QUARANTINED",record["class_id"]+"; "+str(record["retained_batches"])+" verified batches retained")
+                    continue
                 # One lane per algebra and one class lock inside Lane.run.
                 lane=Lane(args)
                 lane.run(manifest)
@@ -419,6 +509,7 @@ def main():
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
     p.add_argument("--prepare",action="store_true")
     p.add_argument("--rolling",action="store_true")
+    p.add_argument("--slot",type=int,choices=(0,1),default=0)
     p.add_argument("--algebra",choices=tuple(ARTIFACTS));p.add_argument("--logical-class",type=int,default=2)
     p.add_argument("--attempt",type=int,choices=(1,2),default=1)
     a=p.parse_args();os.umask(0o077)

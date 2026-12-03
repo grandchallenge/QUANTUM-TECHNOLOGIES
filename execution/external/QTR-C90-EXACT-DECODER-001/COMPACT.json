@@ -10,7 +10,7 @@
   "differential_receipt_sha256": "6ff968f30d999cf8560ca1af42cc9f8b97360348fc63d66a1023b363ea8fa450",
   "worker_ceiling_bytes": 3221225472,
   "host_reserve_bytes": 8589934592,
-  "maximum_workers_per_provider_session": 1,
+  "maximum_workers_per_provider_session": 8,
   "external_parallelism_ceiling": 48,
   "max_attempts_per_work_unit": 2,
   "batch_size": 16,

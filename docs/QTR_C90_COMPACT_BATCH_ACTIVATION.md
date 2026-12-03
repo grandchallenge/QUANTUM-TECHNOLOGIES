@@ -247,3 +247,57 @@ compact transport, frozen graphs, and deterministic admission pipeline.
 No scientific scoring, certification, or independent execution attestation.
 Higher remote concurrency is not authorized by this implementation alone;
 evaluate after an observed class-to-class replenishment and budget readback.
+
+### Remote width-four trial (2026-12-02)
+
+Human Steward continuation in docket #114 comment 7347361392 prioritizes
+filling Colab capacity. Trial four remote sessions, two per algebra, with
+fixed parity partition of classes 003–255 (slot 0 odd, slot 1 even).
+Keep one evaluator per session, the global allocator lock, existing memory,
+credit, lease, custody and completion backpressure. The four-session manifest
+is separate from the historical width-two manifest. Preserve all width-two
+receipts and their exact transport closure. This does not authorize purchase
+or higher than four remote sessions; provider availability must be measured.
+Do not merge during an active previous-version provider lease; drain at a
+complete class boundary with PAUSE_COLAB and confirm releases. Replenishment
+and provider admission remain the existing implementation, not a new scheduler.
+
+### In-instance saturation (2026-12-02)
+
+Human Steward direction #114 comment 7348076673: maximize useful parallel
+work inside each paid Colab allocation. A measured high-RAM CPU instance
+has eight affinity CPUs, no cgroup CPU quota, and 48.1 GiB available.
+For each batch group, choose min(8, effective CPU entitlement,
+floor((available memory - 8 GiB) / 3 GiB), remaining batches).
+Account for cgroup memory and CPU limits. One immutable class plan per
+session; each concurrent batch gets a distinct worker slot, inherited
+exclusive slot lock, lease, output and verified receipt. Original
+single-worker mode remains mutually exclusive with parallel mode.
+The frozen native binary is unchanged. Every worker is sampled against
+the same individual 3 GiB RSS cap and shared 8 GiB reserve. Wait for all
+futures to settle before release. Record measured group wall time,
+verified selectors per hour and actual resource census; compare with
+prior single-worker throughput before declaring a saturation improvement.
+Keep the protected historical profile/worker digests replay-only.
+Four high-RAM sessions could provide up to 32 remote native evaluators,
+but this is a capacity target, not a measured result. Provider availability,
+per-instance throughput and the shared admission pipeline remain empirical
+constraints. For the authorized saturation cutover, drain each current width-two provider at a verified batch boundary, with no unreturned launched batch, confirmed exact provider release, and preserved original attempt history. Resume only pending batches under the remaining attempt allowance. Never discard or interrupt an in-flight evaluator.
+
+### Released-class failure isolation (2026-12-02 Pacific)
+
+The two earlier class-003 leases were released with retained partial
+receipts after a deployment drain and transient transport failures.
+Neither class is complete. When both allowed provider attempts are
+exhausted, and both releases plus current absence are confirmed, preserve
+the complete attempt history and hash-bound verified receipt inventory
+in the class blocked record. Continue the disjoint lane on other eligible
+classes. Do not reset the attempt counter, silently omit a class from the
+campaign, or treat quarantine as admission. A lane with outstanding
+quarantined classes is not complete.
+
+Retry idempotent directory preparation and identical remote launch
+requests when live readback proves no launch marker. The exclusive
+binding-digest marker prevents two delayed or repeated requests from
+starting duplicate evaluators. A claimed launch without reconciled PID
+or receipt remains a custody failure, never permission to duplicate it.

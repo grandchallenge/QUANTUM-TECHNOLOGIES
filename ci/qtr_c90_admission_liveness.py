@@ -11,7 +11,9 @@ PARALLEL_PIN="2f78b78936bd5f97f4239ce947d26075777d56e7"
 HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
 REBIND_PIN="8a31d7d543e42f3bf326329963daa4ebdef559df"
 ROLLING_PIN="07c143c945124dab4fee71d2121c5c86d470099b"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN)
+WIDTH4_PIN="edecc8300acdfb9311fdad099e77d0a125337320"
+SATURATION_PIN="46f1ed67bc4160731f849217cc7161b41d7a47d7"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -67,7 +69,9 @@ def audit_coverage(f):
                     and binding["batch"]==i and binding["count"]==b["count"]
                     and binding["selectors_sha256"]==b["selectors_sha256"]
                     and lease["provider_class"]=="hosted_session" and lease["adapter"]=="gcl-colab-cli-v0.7.4"
-                    and lease["workers_on_session"]==1 and lease["repository_write_credentials"] is False
+                    and type(lease["workers_on_session"]) is int and 1<=lease["workers_on_session"]<=8
+                    and (lease["workers_on_session"]==1 or type(lease.get("worker_slot")) is int and 0<=lease["worker_slot"]<lease["workers_on_session"])
+                    and lease["repository_write_credentials"] is False
                     and lease["attempt"] in (1,2)
                     and all(runtime[x]==lease[x] for x in ("lease_id","provider_execution_id","attempt")),"provider scope")
             rows=rows_path.read_bytes()
@@ -395,7 +399,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+ROLLING_PIN and git(x.runner,"rev-parse","HEAD")==ROLLING_PIN,"pinned continuity-rebound runner checkout")
+    require(x.runner.name=="continuous-protected-"+SATURATION_PIN and git(x.runner,"rev-parse","HEAD")==SATURATION_PIN,"pinned continuity-rebound runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")
