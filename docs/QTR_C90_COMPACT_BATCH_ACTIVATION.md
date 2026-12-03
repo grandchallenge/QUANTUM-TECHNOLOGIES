@@ -315,3 +315,15 @@ ordinary numbered attempt and existing reconciliation requirements. Never
 reclassify historical numbered attempts or remove historical quarantines via
 this path. Existing exhausted classes require separately authorized recovery.
 No evaluator, corpus, selector, resource cap, scoring, or admission rule changes.
+
+Historical recovery is a separate explicit census-bound maintenance
+operation. After all provider leases have returned and rolling
+controllers are stopped, archive only numbered directories containing
+exactly the original explicit refusal and absent-session readback.
+Verify original hashes, quarantine hash, retained receipt inventory,
+current absence and genuine allocated attempt identities before renaming.
+Preserve the quarantine as a historical record. The two allocated-attempt
+ceiling is unchanged; a freed numbered slot is an unused lease identity,
+not a reset of a genuine attempt. Replay downloaded complete returns
+from either retained numbered slot. Classes with two genuine allocations
+stay blocked. Never apply against active or completed classes.

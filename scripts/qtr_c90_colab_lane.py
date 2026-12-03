@@ -85,11 +85,13 @@ def record_capacity_refusal(root,stage,name,sessions):
     return archive
 
 def next_attempt(folder,name):
+    available=[]
     for n in (1,2):
         stage=folder/f"provider-attempt-{n}"
-        if not stage.exists():return n
+        if not stage.exists():available.append(n);continue
         release=stage/"release-readback.txt"
         check(release.is_file() and f"[{name}]" not in release.read_text(),"previous allocation release unconfirmed")
+    if available:return available[0]
     raise ValueError("two provider attempts exhausted")
 
 def launch_code(rp,bs,worker):
@@ -439,10 +441,13 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.sup.plan(self.a,self.k,self.folder)
             self.stage=self.folder/f"provider-attempt-{self.attempt}"
-            if self.attempt==2:
-                prior=self.folder/"provider-attempt-1"
-                check((prior/"release-readback.txt").is_file() and self.name not in (prior/"release-readback.txt").read_text(),"prior provider attempt not reconciled")
-                # Recover any already downloaded complete return before re-execution.
+            # Historical no-lease recovery can free either numbered slot.
+            # Recover complete downloaded returns from every retained slot.
+            for n in (1,2):
+                prior=self.folder/f"provider-attempt-{n}"
+                if not prior.exists():continue
+                check(n!=self.attempt and (prior/"release-readback.txt").is_file() and
+                      self.name not in (prior/"release-readback.txt").read_text(),"prior provider attempt not reconciled")
                 for i,e in enumerate(m["entries"]):
                     q=prior/f"batch-{i:03d}"
                     if not (self.folder/f"batch-{i:03d}.verified.json").exists() and all((q/n).is_file() for n in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt")):
@@ -537,6 +542,8 @@ def rolling(args,manifest):
                     "previous allocation release unconfirmed","two provider attempts exhausted",
                     "existing provider requires reconciliation"):
                     state("BLOCKED",reason);raise
+                if reason in ("provider capacity cooldown","provider capacity refused; no lease allocated"):
+                    state("CAPACITY_WAIT",reason);time.sleep(60);continue
                 failures+=1;state("RETRY_WAIT",reason);time.sleep(min(300,30*2**min(failures,4)))
     finally:os.close(lock)
 
