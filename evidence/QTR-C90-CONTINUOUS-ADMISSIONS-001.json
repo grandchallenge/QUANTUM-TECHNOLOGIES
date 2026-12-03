@@ -215,6 +215,12 @@
       "file": "QTR-C90-CONTINUOUS-sum_product_bsc_p_0_1-CLASS031-ADMISSION.json",
       "logical_class": 31,
       "sha256": "38a265e3a7d485253eb10a2d28cfcca56bfe7cfdba9b1dadb32ebeeabc4d532f"
+    },
+    {
+      "algebra": "min_plus_hamming",
+      "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS015-ADMISSION.json",
+      "logical_class": 15,
+      "sha256": "91fc5f3da7ab691836d2b5aaf6515823c537e285d1a7d5eb313064224c4689b5"
     }
   ],
   "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
