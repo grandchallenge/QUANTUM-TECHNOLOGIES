@@ -12,6 +12,8 @@ REMOTE="/content/gcl-c90-lane"
 CREDIT_RESERVE=5.0
 REMOTE_WIDTH=4
 MAX_LEASE_SECONDS=4*3600
+CAPACITY_RETRY_SECONDS=300
+CAPACITY_REFUSAL="Allocation refused (precondition failed)"
 FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
 TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
  "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
@@ -52,12 +54,44 @@ def next_class(index,a,root,slot=0,width=1):
         return k
     return None
 
+def capacity_wait(root,sessions,now=None):
+    marker=root/"colab-capacity-refusal.json"
+    if not marker.exists():return False
+    record=c.read(marker)
+    check(record.get("record_type")=="QTR_C90_CAPACITY_REFUSAL/1" and
+          type(record.get("active_sessions")) is int and record["active_sessions"]>=0 and
+          type(record.get("retry_epoch")) is int,"capacity refusal marker invalid")
+    count=len(re.findall(r"^\[([^\]]+)\] \S+ \| Hardware:",sessions,re.M))
+    return count>=record["active_sessions"] and (time.time() if now is None else now)<record["retry_epoch"]
+
+def record_capacity_refusal(root,stage,name,sessions):
+    # Only an explicit refusal from this invocation, followed by an absent
+    # exact session, qualifies. Ambiguous requests remain counted attempts.
+    log=stage/"allocation.log"
+    check(CAPACITY_REFUSAL in log.read_text() and f"[{name}]" not in sessions and
+          not (stage/"allocation.txt").exists() and not (stage/"standard-fallback.log").exists() and
+          not list(stage.glob("batch-*")),"allocation refusal not positively established")
+    (stage/"release-readback.txt").write_text(sessions)
+    count=len(re.findall(r"^\[([^\]]+)\] \S+ \| Hardware:",sessions,re.M))
+    rec=dict(record_type="QTR_C90_CAPACITY_REFUSAL/1",session=name,utc=s.utc(),
+             active_sessions=count,retry_epoch=int(time.time())+CAPACITY_RETRY_SECONDS,
+             allocation_sha256=c.digest(log),absence_sha256=c.digest(stage/"release-readback.txt"))
+    c.write(stage/"capacity-refusal.json",rec)
+    # Record the cooldown before moving the attempt. A crash before rename
+    # conservatively leaves the original numbered attempt intact.
+    s.atomic(root/"colab-capacity-refusal.json",rec)
+    archive=stage.with_name("provider-refusal-"+uuid.uuid4().hex)
+    stage.rename(archive)
+    return archive
+
 def next_attempt(folder,name):
+    available=[]
     for n in (1,2):
         stage=folder/f"provider-attempt-{n}"
-        if not stage.exists():return n
+        if not stage.exists():available.append(n);continue
         release=stage/"release-readback.txt"
         check(release.is_file() and f"[{name}]" not in release.read_text(),"previous allocation release unconfirmed")
+    if available:return available[0]
     raise ValueError("two provider attempts exhausted")
 
 def launch_code(rp,bs,worker):
@@ -155,6 +189,8 @@ class Lane:
         check(names<=set(b.COLAB_LANES.values()) and len(names)<REMOTE_WIDTH,"remote concurrency or ownership boundary")
         balance,rate=budget(cli("usage"))
         check(balance>CREDIT_RESERVE,"compute credit reserve reached")
+        check(not capacity_wait(self.root,sessions),"provider capacity cooldown")
+        self.stage.mkdir(mode=0o700)
         self.emit("ALLOCATING")
         try:(self.stage/"allocation.log").write_text(cli("new","--high-mem","-s",self.name,timeout=120))
         except (sp.SubprocessError,OSError) as e:
@@ -164,6 +200,9 @@ class Lane:
             # Never retry ambiguous creates. Fallback requires explicit
             # provider unavailability and a confirmed absent named session.
             if f"[{self.name}]" not in sessions:
+                if CAPACITY_REFUSAL in msg:
+                    self.stage=record_capacity_refusal(self.root,self.stage,self.name,sessions)
+                    raise ValueError("provider capacity refused; no lease allocated")
                 check(re.search(r"unavailable|no capacity|quota|not available",msg,re.I),"high-RAM allocation unconfirmed")
                 (self.stage/"standard-fallback.log").write_text(cli("new","-s",self.name,timeout=120))
         text=cli("status","-s",self.name,timeout=30)
@@ -402,15 +441,17 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.sup.plan(self.a,self.k,self.folder)
             self.stage=self.folder/f"provider-attempt-{self.attempt}"
-            if self.attempt==2:
-                prior=self.folder/"provider-attempt-1"
-                check((prior/"release-readback.txt").is_file() and self.name not in (prior/"release-readback.txt").read_text(),"prior provider attempt not reconciled")
-                # Recover any already downloaded complete return before re-execution.
+            # Historical no-lease recovery can free either numbered slot.
+            # Recover complete downloaded returns from every retained slot.
+            for n in (1,2):
+                prior=self.folder/f"provider-attempt-{n}"
+                if not prior.exists():continue
+                check(n!=self.attempt and (prior/"release-readback.txt").is_file() and
+                      self.name not in (prior/"release-readback.txt").read_text(),"prior provider attempt not reconciled")
                 for i,e in enumerate(m["entries"]):
                     q=prior/f"batch-{i:03d}"
                     if not (self.folder/f"batch-{i:03d}.verified.json").exists() and all((q/n).is_file() for n in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt")):
                         self.accept(i,q,m)
-            self.stage.mkdir(mode=0o700)
             try:
                 for i,e in enumerate(m["entries"]):
                     if (self.folder/f"batch-{i:03d}.verified.json").exists():
@@ -429,7 +470,7 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
                 if self.pid is not None:
                     try:self.release()
                     except Exception:self.emit("RELEASE_UNCONFIRMED")
-                else:
+                elif self.stage.is_dir() and not (self.stage/"capacity-refusal.json").exists():
                     try:
                         text=cli("sessions",timeout=30)
                         (self.stage/"release-readback.txt").write_text(text)
@@ -501,6 +542,8 @@ def rolling(args,manifest):
                     "previous allocation release unconfirmed","two provider attempts exhausted",
                     "existing provider requires reconciliation"):
                     state("BLOCKED",reason);raise
+                if reason in ("provider capacity cooldown","provider capacity refused; no lease allocated"):
+                    state("CAPACITY_WAIT",reason);time.sleep(60);continue
                 failures+=1;state("RETRY_WAIT",reason);time.sleep(min(300,30*2**min(failures,4)))
     finally:os.close(lock)
 

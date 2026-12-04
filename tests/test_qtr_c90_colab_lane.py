@@ -127,3 +127,51 @@ class ColabLaneTests(unittest.TestCase):
             self.assertTrue((root/"executed").is_file())
             self.assertEqual((root/"launched").read_text(),digest)
             self.assertEqual((root/"worker.log").read_text(),"")
+
+    def test_refusal_journal_preserves_attempt_allowance_and_cooldown(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);folder=root/'class';folder.mkdir();stage=folder/'provider-attempt-1';stage.mkdir()
+            name='gcl-qtr-min-003-rolling';other='[other] m-other | Hardware: CPU | Shape: High-RAM |'
+            (stage/'allocation.log').write_text(lane.CAPACITY_REFUSAL)
+            with patch.object(lane.time,'time',return_value=1000):
+                archive=lane.record_capacity_refusal(root,stage,name,other)
+            self.assertFalse(stage.exists());self.assertTrue(archive.is_dir())
+            self.assertEqual(lane.next_attempt(folder,name),1)
+            self.assertEqual((archive/'allocation.log').read_text(),lane.CAPACITY_REFUSAL)
+            rec=lane.c.read(archive/'capacity-refusal.json')
+            self.assertEqual(rec['allocation_sha256'],lane.c.digest(archive/'allocation.log'))
+            self.assertEqual(rec['absence_sha256'],lane.c.digest(archive/'release-readback.txt'))
+            self.assertTrue(lane.capacity_wait(root,other,1001))
+            self.assertFalse(lane.capacity_wait(root,'No active sessions found',1001))
+            self.assertFalse(lane.capacity_wait(root,other,1300))
+
+    def test_refusal_never_erases_ambiguous_or_allocated_attempt(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);stage=root/'provider-attempt-1';stage.mkdir();name='gcl-qtr-min-003-rolling'
+            log=stage/'allocation.log';log.write_text('timeout')
+            with self.assertRaises(ValueError):lane.record_capacity_refusal(root,stage,name,'No active sessions found')
+            log.write_text(lane.CAPACITY_REFUSAL)
+            with self.assertRaises(ValueError):lane.record_capacity_refusal(root,stage,name,f'[{name}] m-test')
+            (stage/'allocation.txt').write_text('owned')
+            with self.assertRaises(ValueError):lane.record_capacity_refusal(root,stage,name,'No active sessions found')
+            self.assertTrue(stage.is_dir());self.assertFalse((root/'colab-capacity-refusal.json').exists())
+
+    def test_capacity_cooldown_creates_no_attempt(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);x=lane.Lane.__new__(lane.Lane);x.root=root;x.stage=root/'provider-attempt-1';x.name='gcl-qtr-min-003-rolling'
+            with patch.object(lane,'capacity_wait',return_value=True),patch.object(lane,'cli',side_effect=['No active sessions found','Current balance: 100 compute units\nUsage rate: 0/hr']) as cli:
+                with self.assertRaisesRegex(ValueError,'capacity cooldown'):x._allocate()
+            self.assertFalse(x.stage.exists());self.assertEqual(cli.call_count,2)
+
+    def test_allocate_explicit_refusal_vs_ambiguous_failure(self):
+        import subprocess
+        for msg,refusal in ((lane.CAPACITY_REFUSAL,True),('transport timed out',False)):
+            with self.subTest(msg=msg),tempfile.TemporaryDirectory() as td:
+                root=pathlib.Path(td);x=lane.Lane.__new__(lane.Lane);x.root=root;x.stage=root/'provider-attempt-1';x.name='gcl-qtr-min-003-rolling';x.pid=None
+                absent='No active sessions found';usage='Current balance: 100 compute units\nUsage rate: 0/hr'
+                failure=subprocess.CalledProcessError(1,['colab','new'],output=msg)
+                with patch.object(x,'emit'),patch.object(lane,'cli',side_effect=[absent,usage,failure,absent]):
+                    with self.assertRaises(ValueError):x._allocate()
+                self.assertEqual(len(list(root.glob('provider-refusal-*'))),int(refusal))
+                self.assertEqual((root/'provider-attempt-1').exists(),not refusal)
+                self.assertEqual((root/'colab-capacity-refusal.json').exists(),refusal)
