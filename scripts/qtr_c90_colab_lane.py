@@ -28,6 +28,50 @@ def cli(*args,timeout=60):
         fcntl.flock(fd,fcntl.LOCK_EX)
         return sp.check_output(["colab",*args],stderr=sp.STDOUT,timeout=timeout,text=True)
     finally:os.close(fd)
+def staging_launch_code(remote,worker):
+    # Exact, detached finalization. The long hash/reassembly step must not
+    # monopolize the shared CLI lock or be killed on an RPC timeout.
+    body="""import fcntl,os,traceback
+from pathlib import Path
+p=Path(REMOTE_PATH)
+with (p/'stage-finalize.lock').open('a') as lock:
+ try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ except BlockingIOError:raise SystemExit(0)
+ status=p/'stage-finalize.status'
+ if status.exists():raise SystemExit(0)
+ try:
+  exec(WORKER,{'__name__':'__main__'})
+  result='STAGED_HASHES_AND_MEMORY_PASS'
+ except BaseException:
+  traceback.print_exc();result='STAGE_FINALIZE_FAILED'
+ tmp=p/'stage-finalize.status.tmp'
+ with tmp.open('w') as f:f.write(result);f.flush();os.fsync(f.fileno())
+ os.replace(tmp,status)
+""".replace('REMOTE_PATH',repr(remote)).replace('WORKER',repr(worker))
+    return f"""from pathlib import Path
+import subprocess,sys,hashlib,os
+p=Path({remote!r});code={body!r};digest=hashlib.sha256(code.encode()).hexdigest()
+f=p/'stage-finalize.py'
+if f.exists():assert hashlib.sha256(f.read_bytes()).hexdigest()==digest
+else:
+ import tempfile
+ with tempfile.NamedTemporaryFile(mode='w',dir=p,delete=False) as tmp:
+  tmp.write(code);tmp.flush();os.fsync(tmp.fileno())
+ try:
+  try:os.link(tmp.name,f)
+  except FileExistsError:assert hashlib.sha256(f.read_bytes()).hexdigest()==digest
+ finally:os.unlink(tmp.name)
+with (p/'stage-finalize.log').open('ab') as log:
+ subprocess.Popen([sys.executable,str(f)],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+print('STAGE_FINALIZE_LAUNCHED')
+"""
+
+def staging_poll_code(remote):
+    return f"""from pathlib import Path
+p=Path({remote!r});f=p/'stage-finalize.status'
+print(f.read_text() if f.exists() else 'STAGE_FINALIZE_PENDING')
+"""
+
 def identity(text,name):
     m=re.findall(r"^\["+re.escape(name)+r"\] (\S+) \| Hardware: CPU \| Shape: (High-RAM|Standard) \|",text,re.M)
     check(len(m)==1,"exact CPU provider identity unavailable")
@@ -254,7 +298,7 @@ print('STAGE_PREFLIGHT_PASS')
             for i,data in enumerate(iter(lambda:stream.read(32*2**20),b"")):
                 name=f"part-{i:03d}";p=self.stage/name;p.write_bytes(data);sums.append((name,c.digest(p)))
                 self.transfer("upload",p,REMOTE+"/parts/"+name);p.unlink()
-        out=self.exec(f"""from pathlib import Path
+        worker=f"""from pathlib import Path
 import hashlib,os,shutil,tarfile,zipfile
 p=Path({REMOTE!r})
 def h(f):
@@ -281,8 +325,34 @@ for f in [g,p/'graph.zip',*sorted((p/'parts').glob('part-*'))]:
  with f.open('rb') as t:os.posix_fadvise(t.fileno(),0,0,os.POSIX_FADV_DONTNEED)
 assert int(next(x for x in Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:')).split()[1])*1024 >= {c.RESERVE+c.CAP}
 print('STAGED_HASHES_AND_MEMORY_PASS')
-""",self.stage,timeout=420)
-        check("STAGED_HASHES_AND_MEMORY_PASS" in out,"post-stage guard");self.emit("STAGED")
+"""
+        self.finalize_stage(worker);self.emit("STAGED")
+    def finalize_stage(self,worker):
+        launch=staging_launch_code(REMOTE,worker);poll=staging_poll_code(REMOTE)
+        # Retry the same exact worker on transport ambiguity. Remote flock
+        # and terminal receipt prevent duplicate reassembly or false success.
+        for attempt in range(3):
+            try:
+                out=self.exec(launch,self.stage,timeout=35)
+                check('STAGE_FINALIZE_LAUNCHED' in out,'stage launch acknowledgement')
+                break
+            except (sp.SubprocessError,OSError):
+                if attempt==2:break
+                time.sleep(3)
+        while True:
+            self.guard()
+            try:out=self.exec(poll,self.stage,timeout=35)
+            except (sp.SubprocessError,OSError):time.sleep(10);continue
+            markers=set(out.splitlines())
+            if 'STAGED_HASHES_AND_MEMORY_PASS' in markers:
+                (self.stage/'stage-finalize-readback.txt').write_text(out)
+                return
+            if 'STAGE_FINALIZE_FAILED' in markers:
+                (self.stage/'stage-finalize-readback.txt').write_text(out)
+                try:self.transfer('download',REMOTE+'/stage-finalize.log',self.stage/'stage-finalize.log')
+                except (sp.SubprocessError,OSError,ValueError):pass
+                raise ValueError('remote stage finalization failed')
+            time.sleep(10)
     def bind(self,i,q,manifest,readback,slot=0):
         self.sup.refresh();head=self.sup.remote;self.sup.census(self.a,self.k)
         job=manifest/"jobs"/f"{self.a}__class-{self.k:03d}.json";m=manifest/"MANIFEST.json"

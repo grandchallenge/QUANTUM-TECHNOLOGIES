@@ -128,6 +128,56 @@ class ColabLaneTests(unittest.TestCase):
             self.assertEqual((root/"launched").read_text(),digest)
             self.assertEqual((root/"worker.log").read_text(),"")
 
+    def test_staging_detaches_and_repeated_launch_is_idempotent(self):
+        import subprocess,time
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            worker="import time; from pathlib import Path; time.sleep(0.3); Path("+repr(str(root/'executed'))+").open('x').close()"
+            launch=lane.staging_launch_code(str(root),worker)
+            for _ in range(3):
+                self.assertIn('STAGE_FINALIZE_LAUNCHED',subprocess.check_output([sys.executable,'-c',launch],text=True))
+            for _ in range(50):
+                if (root/'stage-finalize.status').exists():break
+                time.sleep(.1)
+            self.assertEqual((root/'stage-finalize.status').read_text(),'STAGED_HASHES_AND_MEMORY_PASS')
+            self.assertTrue((root/'executed').exists())
+            self.assertIn('STAGED_HASHES_AND_MEMORY_PASS',subprocess.check_output([sys.executable,'-c',lane.staging_poll_code(str(root))],text=True))
+            # Exact worker identity cannot change within an allocation.
+            wrong=lane.staging_launch_code(str(root),'raise RuntimeError()')
+            self.assertNotEqual(subprocess.run([sys.executable,'-c',wrong],capture_output=True).returncode,0)
+    def test_staging_failure_is_terminal_and_not_success(self):
+        import subprocess,time
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);worker="raise ValueError('hash mismatch')"
+            launch=lane.staging_launch_code(str(root),worker)
+            subprocess.check_call([sys.executable,'-c',launch])
+            for _ in range(50):
+                if (root/'stage-finalize.status').exists():break
+                time.sleep(.1)
+            self.assertEqual((root/'stage-finalize.status').read_text(),'STAGE_FINALIZE_FAILED')
+            self.assertIn('hash mismatch',(root/'stage-finalize.log').read_text())
+            subprocess.check_call([sys.executable,'-c',launch]);time.sleep(.2)
+            self.assertEqual((root/'stage-finalize.log').read_text().count('Traceback'),1)
+    def test_staging_poll_retries_transport_without_false_success(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            x=lane.Lane.__new__(lane.Lane);x.stage=pathlib.Path(td)
+            fail=subprocess.TimeoutExpired('colab',35)
+            with patch.object(x,'exec',side_effect=[fail,'STAGE_FINALIZE_LAUNCHED',fail,'STAGE_FINALIZE_PENDING','STAGED_HASHES_AND_MEMORY_PASS']) as call,patch.object(x,'guard'),patch.object(lane.time,'sleep'):
+                x.finalize_stage('exact worker')
+            self.assertEqual(call.call_count,5)
+            self.assertEqual((x.stage/'stage-finalize-readback.txt').read_text(),'STAGED_HASHES_AND_MEMORY_PASS')
+
+    def test_staging_reconciles_third_ambiguous_launch(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            x=lane.Lane.__new__(lane.Lane);x.stage=pathlib.Path(td)
+            fail=subprocess.TimeoutExpired('colab',35)
+            with patch.object(x,'exec',side_effect=[fail,fail,fail,'STAGED_HASHES_AND_MEMORY_PASS']) as call,patch.object(x,'guard'),patch.object(lane.time,'sleep'):
+                x.finalize_stage('exact worker')
+            self.assertEqual(call.call_count,4)
+            self.assertEqual((x.stage/'stage-finalize-readback.txt').read_text(),'STAGED_HASHES_AND_MEMORY_PASS')
+
     def test_refusal_journal_preserves_attempt_allowance_and_cooldown(self):
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td);folder=root/'class';folder.mkdir();stage=folder/'provider-attempt-1';stage.mkdir()

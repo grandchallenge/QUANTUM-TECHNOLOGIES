@@ -345,3 +345,20 @@ provider, no purchase, no widened scientific or resource envelope.
 Ordinary live execution cannot use historical worker bindings; old
 receipts remain replay-only. Preserve the original quarantine until
 verified whole-class completion, then archive it without deleting it.
+
+
+### Staging transport recovery (2026-12-04)
+
+The exact graph, evaluator and transport archive digests, memory guards,
+lease deadlines and allocation limits remain unchanged. ST003's third
+allocation exhausted its lease without launching a native batch; the
+last recorded operation was the post-upload staging finalization RPC.
+Run that hash/reassembly/decompression operation as a detached,
+lock-serialized task in the exact owned runtime. Repeat only the identical
+staging launch code on ambiguous RPC returns; a terminal receipt and
+exclusive remote lock prevent duplicate finalization. Poll for explicit
+success/failure within the existing lease deadline; do not start any
+batch before the successful staging receipt. Preserve failure diagnostics
+when available. The shared CLI lock covers short control calls rather than
+the long staging task. This changes no scientific evaluator or recovery
+entitlement; no fourth lease or new residual roster is authorized.
