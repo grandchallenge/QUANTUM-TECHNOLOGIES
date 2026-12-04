@@ -14,7 +14,8 @@ ROLLING_PIN="07c143c945124dab4fee71d2121c5c86d470099b"
 WIDTH4_PIN="edecc8300acdfb9311fdad099e77d0a125337320"
 SATURATION_PIN="46f1ed67bc4160731f849217cc7161b41d7a47d7"
 REFUSAL_PIN="ee99add5f450223cdc4dc6002f5d4d01bd805cdb"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN)
+RESIDUAL_PIN="7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -44,6 +45,14 @@ def pending(index,workspace):
                 and f.parent.parent.name==a,"completion identity")
         if (a,k) not in admitted:result.append((f.stat().st_mtime_ns,a,k,f))
     return sorted(result)
+def residual_admission_lease(lease):
+    if type(lease.get("attempt")) is not int or lease["attempt"]!=3:return False
+    scope=ROOT/"execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261204.json"
+    expected="c3e7696c6679e39a742e06af3ea9c9b32cfb83a9202a0f7425118023b2727c80"
+    require(sha(scope)==expected and lease.get("residual_scope_sha256")==expected,"residual admission authority")
+    entry=read(scope)["classes"].get(lease.get("work_unit_id"))
+    return entry is not None and lease.get("batch") in entry["missing_batches"]
+
 def audit_coverage(f):
     """Adversary: exact roster, no duplicate selectors/receipts, reconstruct join."""
     e=read(f);folder=f.parent;entries=e["batch_evidence"]
@@ -73,7 +82,7 @@ def audit_coverage(f):
                     and type(lease["workers_on_session"]) is int and 1<=lease["workers_on_session"]<=8
                     and (lease["workers_on_session"]==1 or type(lease.get("worker_slot")) is int and 0<=lease["worker_slot"]<lease["workers_on_session"])
                     and lease["repository_write_credentials"] is False
-                    and lease["attempt"] in (1,2)
+                    and (lease["attempt"] in (1,2) or residual_admission_lease(lease))
                     and all(runtime[x]==lease[x] for x in ("lease_id","provider_execution_id","attempt")),"provider scope")
             rows=rows_path.read_bytes()
         else:
@@ -400,7 +409,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+REFUSAL_PIN and git(x.runner,"rev-parse","HEAD")==REFUSAL_PIN,"pinned continuity-rebound runner checkout")
+    require(x.runner.name=="continuous-protected-"+RESIDUAL_PIN and git(x.runner,"rev-parse","HEAD")==RESIDUAL_PIN,"pinned continuity-rebound runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")

@@ -327,3 +327,21 @@ ceiling is unchanged; a freed numbered slot is an unused lease identity,
 not a reset of a genuine attempt. Replay downloaded complete returns
 from either retained numbered slot. Classes with two genuine allocations
 stay blocked. Never apply against active or completed classes.
+
+### 2026-12-04 bounded residual recovery
+
+The protected RESIDUAL-20261204.json roster is a one-time exception for
+five explicitly exhausted classes only: MP003, MP005, MP008, ST003 and
+ST014. It binds the two genuine prior allocation and release receipts,
+the original quarantine and all 34 retained verified batches. Only the
+76 missing batches (1,191 selectors) may receive a third provider
+attempt; the attempt number is 3, not a reset to 1 or 2. The frozen
+external manifest's ordinary two-attempt limit remains unchanged.
+Every residual lease binds the exact roster digest and missing batch.
+A confirmed capacity refusal consumes no lease and is separately
+archived under the existing rule. A genuine third allocation consumes
+the single exception even if it fails. No fourth attempt, no new
+provider, no purchase, no widened scientific or resource envelope.
+Ordinary live execution cannot use historical worker bindings; old
+receipts remain replay-only. Preserve the original quarantine until
+verified whole-class completion, then archive it without deleting it.

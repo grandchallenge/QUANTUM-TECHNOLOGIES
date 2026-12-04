@@ -165,3 +165,34 @@ class CompactBatchTests(unittest.TestCase):
             self.assertFalse(self.bindfile.exists())
 
 if __name__=="__main__":unittest.main()
+
+class ResidualLeaseTests(unittest.TestCase):
+    def test_residual_scope_is_exact_and_bounded(self):
+        scope=mod.read(mod.RESIDUAL_SCOPE)
+        self.assertEqual(mod.digest(mod.RESIDUAL_SCOPE),mod.RESIDUAL_SHA)
+        self.assertEqual(len(scope["classes"]),5)
+        self.assertEqual(sum(sum(min(16,347-16*i) for i in e["missing_batches"]) for e in scope["classes"].values()),1191)
+        for key,e in scope["classes"].items():
+            self.assertEqual(set(map(int,e["retained_receipts"]))|set(e["missing_batches"]),set(range(22)))
+            self.assertFalse(set(map(int,e["retained_receipts"]))&set(e["missing_batches"]))
+            lease=dict(attempt=3,work_unit_id=key,batch=e["missing_batches"][0],residual_scope_sha256=mod.RESIDUAL_SHA)
+            self.assertTrue(mod.residual_allowed(lease))
+            for bad in (dict(attempt=4),dict(batch=int(next(iter(e["retained_receipts"])))),dict(work_unit_id="min_plus_hamming/class-255"),dict(residual_scope_sha256="0"*64)):
+                self.assertFalse(mod.residual_allowed({**lease,**bad}))
+    def test_residual_custody_requires_exact_retained_history(self):
+        with tempfile.TemporaryDirectory() as td:
+            folder=P(td)
+            (folder/"blocked.json").write_text("held")
+            for n in (1,2):
+                p=folder/f"provider-attempt-{n}";p.mkdir()
+                (p/"allocation.txt").write_text("owned "+str(n))
+                (p/"release-readback.txt").write_text("absent")
+            f=folder/"batch-000.verified.json";f.write_text("verified")
+            entry=dict(quarantine_sha256=mod.digest(folder/"blocked.json"),
+                attempts=[dict(number=n,allocation_sha256=mod.digest(folder/f"provider-attempt-{n}"/"allocation.txt"),
+                               release_sha256=mod.digest(folder/f"provider-attempt-{n}"/"release-readback.txt")) for n in (1,2)],
+                retained_receipts={"0":mod.digest(f)},missing_batches=list(range(1,22)))
+            with patch.object(mod,"residual_entry",return_value=entry):
+                self.assertEqual(mod.residual_custody(folder,"test"),entry)
+                f.write_text("tampered")
+                with self.assertRaisesRegex(ValueError,"retained receipt identity"):mod.residual_custody(folder,"test")
