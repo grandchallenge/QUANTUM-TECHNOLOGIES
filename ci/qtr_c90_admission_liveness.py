@@ -16,7 +16,9 @@ SATURATION_PIN="46f1ed67bc4160731f849217cc7161b41d7a47d7"
 REFUSAL_PIN="ee99add5f450223cdc4dc6002f5d4d01bd805cdb"
 RESIDUAL_PIN="7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df"
 STAGING_PIN="702129fec8c1e04ab219aeab378787a2d20760af"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN)
+THROUGHPUT_PIN="564bb030ad63a9d1c7efbd34ae6d044b09514881"
+MAX_ADMISSION_BATCH=8
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -385,7 +387,7 @@ class Controller:
                 require(item is not None and sha(item[3])==row["sha256"],"outstanding intent evidence changed")
                 selected.append(item)
             self.publish(h,index,selected)
-        else:self.publish(h,index,items[:2])
+        else:self.publish(h,index,items[:MAX_ADMISSION_BATCH])
     def loop(self,once=False):
         lock=os.open(self.state/"controller.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         try:
@@ -401,7 +403,7 @@ class Controller:
                     if once:raise
                     time.sleep(180);continue
                 if once:return
-                time.sleep(60)
+                time.sleep(15 if self.active.exists() else 60)
         finally:os.close(lock)
 def main():
     a=argparse.ArgumentParser()
@@ -410,7 +412,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+STAGING_PIN and git(x.runner,"rev-parse","HEAD")==STAGING_PIN,"pinned continuity-rebound runner checkout")
+    require(x.runner.name=="continuous-protected-"+THROUGHPUT_PIN and git(x.runner,"rev-parse","HEAD")==THROUGHPUT_PIN,"pinned continuity-rebound runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")

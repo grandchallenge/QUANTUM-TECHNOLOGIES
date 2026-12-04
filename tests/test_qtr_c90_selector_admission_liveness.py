@@ -55,3 +55,10 @@ class AdmissionLivenessTest(unittest.TestCase):
         self.assertIn(m.HYBRID_PIN,m.ALLOWED_PINS)
         self.assertIn(m.REBIND_PIN,m.ALLOWED_PINS)
         self.assertNotEqual(m.HYBRID_PIN,m.REBIND_PIN)
+
+    def test_bounded_admission_batch_selects_eight_oldest(self):
+        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(".")
+        x.active=P("/nonexistent");x.intent=P("/nonexistent")
+        items=[(i,m.ALG,i,P(str(i))) for i in range(10)]
+        with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=items),patch.object(m,"open_admissions",return_value=[]),patch.object(x,"publish") as publish:
+            x.cycle();publish.assert_called_once_with("head",{"entries":[]},items[:8])
