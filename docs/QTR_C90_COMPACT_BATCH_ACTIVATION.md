@@ -362,3 +362,17 @@ batch before the successful staging receipt. Preserve failure diagnostics
 when available. The shared CLI lock covers short control calls rather than
 the long staging task. This changes no scientific evaluator or recovery
 entitlement; no fourth lease or new residual roster is authorized.
+
+
+### Bounded admission throughput upgrade (2026-12-04)
+
+The Human Steward directed removal of the admission throughput bottleneck.
+The prior two-class completion buffer is superseded by eight completed
+unadmitted classes, serialized by the existing completion lock; up to
+eight exact independently audited engineering receipts may share one PR.
+The single admission writer, exact replay per class, distinct review
+passes, append-only hash-bound index, protected checks, and all scientific
+claim boundaries remain unchanged. No new evaluator, lease, concurrency,
+credit, or resource authority follows. Poll admission readback every 15
+seconds while an active PR exists, otherwise retain the 60-second interval.
+Full buffer still pauses new work; monitor live backlog and admission latency.

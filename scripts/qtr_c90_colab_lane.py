@@ -597,7 +597,7 @@ def rolling(args,manifest):
                     state("CREDIT_RESERVE","existing credits reserved");time.sleep(300);continue
                 sup.inventory()
                 if sup.status["awaiting_admission"]>=s.BACKLOG:
-                    state("ADMISSION_BACKPRESSURE","two completed classes awaiting review");time.sleep(60);continue
+                    state("ADMISSION_BACKPRESSURE","bounded admission buffer full");time.sleep(60);continue
                 k=next_class(sup.index,args.algebra,root,args.slot,2)
                 if k is None:
                     unresolved=any(j["algebra"]==args.algebra and (j["logical_class"]-3)%2==args.slot
