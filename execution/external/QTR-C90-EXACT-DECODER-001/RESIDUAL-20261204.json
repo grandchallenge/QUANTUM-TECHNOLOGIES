@@ -1,0 +1,215 @@
+{
+  "additional_attempt": 3,
+  "authority": "Human Steward directed continued recovery 2026-12-04; bounded additional lease subject to protected integration",
+  "classes": {
+    "min_plus_hamming/class-003": {
+      "attempts": [
+        {
+          "allocation_sha256": "3522550195994430d5047a331877c0bb741dff9a05cf023b53c784402e5aabb8",
+          "number": 1,
+          "release_sha256": "1e28342cda1edc03227b76952d5d9accfd0b4c003e9127b05c8c20a4f395e517"
+        },
+        {
+          "allocation_sha256": "a131261744297945ca58e37feb23f7c6082db3dad6c27c89fd37332b9c9483fa",
+          "number": 2,
+          "release_sha256": "9d224e9b0619108c23861a3672319364e8ddbff28f805c652076403c9d55de73"
+        }
+      ],
+      "missing_batches": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "5e0b47c95018f4bf2ebf1c6a9ffdef808d6e2bea56bff10b048c4e62d2a7210f",
+      "retained_receipts": {
+        "0": "d8bfc761321e5348da37eb8fa21562120c04cdc74a72fde13ed414f506f94f9c",
+        "1": "44d94ffeb37839adcbc3d55ee3e5aa61f284c5c99b92737b0524c0f28fa3722a",
+        "2": "c2adb302f229c36a3d4b37ce8d05161cf49cbabfe818d82d03620fb433690e83",
+        "3": "8a1bad1fd15456998d90497335b86c9c9cf9a0d10766d0e7b42c549e7348dfff",
+        "4": "1379e25273662ca8e4b08309b9fb26c6675cdfe57d4b11f88abaef50639bd4e9"
+      }
+    },
+    "min_plus_hamming/class-005": {
+      "attempts": [
+        {
+          "allocation_sha256": "360de179ffa8e57307cf838c90983605ea64299c012b251a1d57c135242c73f7",
+          "number": 1,
+          "release_sha256": "5c6ca914c81a114d1c3c4106c5d7fcb3388df5aad9f8fcf3cfab5978452644e8"
+        },
+        {
+          "allocation_sha256": "775d776222bca6b343fe2fd880d74d23928c17f021ac38490ceabf8c4af0515b",
+          "number": 2,
+          "release_sha256": "4a623c78ef9d20da2fdeba93ee71b5427867c1dd3046fb6370bf99a96f5de49b"
+        }
+      ],
+      "missing_batches": [
+        0,
+        1,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "05fccf958cb8eb91674ee72da9e9c6c95df85bee9e26b531888f1fafb431c3c1",
+      "retained_receipts": {
+        "2": "386ef38a5adce13ee6723bc4451d5df83205c90dfa3f01dcde1e560e457c6b10",
+        "3": "cc0e01f8fab63e786479c353d3214c04dd9ef473bfa6a36d840de628b86be71b"
+      }
+    },
+    "min_plus_hamming/class-008": {
+      "attempts": [
+        {
+          "allocation_sha256": "703ebdd4aa049b907229a3fdce32b30d3b4419003436dca32a6e0d058a572e9b",
+          "number": 1,
+          "release_sha256": "ac040cec3bcf66bf622d9f96436aeef4668e5c77e9d28ffddb28126e380cc014"
+        },
+        {
+          "allocation_sha256": "add682141a2afb4e87aa3094276a4eacdc75342a3633e020bd6c33b73cad58db",
+          "number": 2,
+          "release_sha256": "5a81448dcddd2b55f05c3105aec413aafe21fd9d9787133129f651ae339aef59"
+        }
+      ],
+      "missing_batches": [
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "c7a1d3a2c81c1892fb865f2e2e00197d4749c28a1877f3a496c22add4fa85e68",
+      "retained_receipts": {
+        "0": "4be8fedd4f66661687773499401b0332e72a60f51d4be5906c233ad5a04ab0f8",
+        "1": "c50c6fe736b8d07e023db871713901e95d43556055096277fd9f841ec4e39069",
+        "10": "c3518ae8208d930ed8ae3a0fee2795f471b2e0b4c1543ec4d42d661170932de4",
+        "11": "5bdddba485ba48a471eeb51bae184cde0da9457d29cf754cf9a9c89bc6826eb2",
+        "12": "d16a2807b84ae4ed420d6c68f5cb1e2729e4b2e933b424f16521ff274c491d5b",
+        "13": "f0582503fe4b7e9db016a81d99763164bf31abdd3280429e93ac4451c317be22",
+        "14": "a35976678c9b03796d164443ea830c7685712f9d4ee22484d58223e8bb1932ca",
+        "15": "db3b9aab461efd7df67583a65045abc9411ca8c00e4531394e107d19da2cfe70",
+        "2": "a93c61a2acbda206e6ef6aa5603c131d4981d9fb38f6e76aaf02997782e120a3",
+        "3": "da4175e87182b1bb56b8d169b8ed279e8eec4bc4eed55c23cff38ccb54926c25",
+        "4": "c7d539049d73f276ba8f0aa7ccf07b97fd74c2ae27dfc957d13004f1bb6e8fae",
+        "5": "1aaa61d8d8029e30194b44b8d186ae6bf10cdc094166605c3d75e080700b9f2b",
+        "6": "c70929ced1d2d7d25aa5b53d2676d8830a42d79c15a08f963d5b8aa4dad6c127",
+        "7": "c196019364a985bbcb247c0ac01722902b3e1ffd4274288407bc18b494c58a32",
+        "8": "9a39877327ab71ca92582229a185aec7c5d4cb7cb0e9fccd12fa8f9232ad9de8",
+        "9": "1f27312c292a44e435dad0ac11c2f13a8d9f2e1422e3b4d7661454c9ef82f6a1"
+      }
+    },
+    "soft_tropical_base_2/class-003": {
+      "attempts": [
+        {
+          "allocation_sha256": "426b05f896a84a19a7d664ad7db711c20f915dd438723dbca8b4345a4407000a",
+          "number": 1,
+          "release_sha256": "9d224e9b0619108c23861a3672319364e8ddbff28f805c652076403c9d55de73"
+        },
+        {
+          "allocation_sha256": "25c3d6841396a0d01d90543018bfb995c4253b4f11ed26fb3aea398dfa26336a",
+          "number": 2,
+          "release_sha256": "caed0e60ed95eb18e3cfd89cc628c64efdd96bfaca5abfe9f8370e3d0084f8e1"
+        }
+      ],
+      "missing_batches": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "08d0556d8eb12cf0f5d2b96bfd475ce5668edbf77269e16f8ac59e965b292fe8",
+      "retained_receipts": {
+        "0": "b3888fce5b1dcc1fc13fccf16e97ad1ed3cd382148c09873bf5a5fe3a40d1f80",
+        "1": "d0e3089be7c3d0fd47e9d79f54bf1bd614e9ae876eb6da6a9e09102ea9d13f01",
+        "2": "2051777f6c2cfc4751ab7b73dd5a7df8d420a8ad9541d53a25263080d891b767"
+      }
+    },
+    "soft_tropical_base_2/class-014": {
+      "attempts": [
+        {
+          "allocation_sha256": "5cd035129867147d8650d5b04d25e10ed214a7c8a0c208ae6dfe462cd7f8b2e9",
+          "number": 1,
+          "release_sha256": "21bce1b695132db845f4a0bc873cb04275cd1edfeaaedb2ddec25851f4f902f1"
+        },
+        {
+          "allocation_sha256": "f0070a5d0f6f7f18a486c7434d515ba1949e03282a802ace2b2b9e48f82657a9",
+          "number": 2,
+          "release_sha256": "cb64bc2d05a1870782674b7c4d1014dafc7147f150c7c0596c9c6f3a78cd095b"
+        }
+      ],
+      "missing_batches": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "a6567117cb391ec43118ed7a5a60d6fa689c931940227f9ccae95ee4a09cfe0c",
+      "retained_receipts": {
+        "0": "a6d89e96df0c324e3f9e0326cd70fdc952af3fe56aff3e20df5cc93089c5231b",
+        "1": "1f8c10e70c575ad70d322fa1841702aa5aa470cd4ed4d82169437b62768a8018",
+        "2": "569c808be2b3ace3aa78a481cdae28e645cab869a657344b3f98c274d21304be",
+        "3": "7aae9a4849358ad341879b74a186f2af79a6315c8e947c63ecbba4cc3ca43d49",
+        "4": "8eb319cb48ae5a4cf3003654989935932c00800a743db6a4c84c8248e5522bf6",
+        "5": "8aa629eb1bb39180e1b2bd87c0f8836ba834cb292e8c5c6f048dbb18e2bfd028",
+        "6": "4c1d87e3d82fea6beba5538b8748f4a40a936b6210abc2297a09c5da89d638fc",
+        "7": "2b17fc66aae787dc476dc80879b2130dfa8b8d2a2e9f4d0ae382788e08add834"
+      }
+    }
+  },
+  "governing_issue": "grandchallenge/QUANTUM-TECHNOLOGIES#114",
+  "quality_exposed": false,
+  "record_type": "QTR_C90_RESIDUAL_LEASE_SCOPE/1",
+  "scientific_semantics_changed": false
+}

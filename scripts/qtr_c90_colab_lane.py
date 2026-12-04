@@ -17,6 +17,7 @@ CAPACITY_REFUSAL="Allocation refused (precondition failed)"
 FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
 TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
  "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
+ "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261204.json",
  "reference/qtr_c90_native_eval_compact_refs_candidate.cpp",
  "evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
 def check(ok,msg):c.check(ok,msg)
@@ -50,9 +51,26 @@ def next_class(index,a,root,slot=0,width=1):
         if j["algebra"]!=a or (a,k) not in b.COLAB_LANES or (k-3)%width!=slot:continue
         folder=root/a/f"class-{k:03d}"
         if (folder/"completion.json").exists():continue
-        if (folder/"blocked.json").exists():continue
+        if (folder/"blocked.json").exists():
+            if not residual_ready(folder,s.key(a,k)):continue
         return k
     return None
+
+def residual_ready(folder,key):
+    entry=c.residual_entry(key)
+    if entry is None or not (folder/"blocked.json").is_file():return False
+    if c.digest(folder/"blocked.json")!=entry["quarantine_sha256"]:return False
+    if (folder/"provider-attempt-3").exists():
+        return all((folder/f"batch-{i:03d}.verified.json").is_file() for i in range(22))
+    c.residual_custody(folder,key)
+    return True
+
+def close_residual(folder,key):
+    if (folder/"blocked.json").is_file() and (folder/"completion.json").is_file() and c.residual_entry(key):
+        c.residual_custody(folder,key)
+        dst=folder/"blocked-residual-closed.json"
+        check(not dst.exists(),"residual quarantine already archived")
+        (folder/"blocked.json").rename(dst)
 
 def capacity_wait(root,sessions,now=None):
     marker=root/"colab-capacity-refusal.json"
@@ -273,6 +291,9 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=self.width,worker_slot=slot,
             repository_write_credentials=False,not_before_epoch=int(time.time()),deadline_epoch=self.deadline,
             provider_readback_sha256=c.digest(readback))
+        if self.attempt==3:
+            lease["residual_scope_sha256"]=c.RESIDUAL_SHA
+            check(c.residual_allowed(lease),"residual lease outside protected missing roster")
         c.write(q/"lease.json",lease)
         # Keep ephemeral checkout expansion off the nearly-full C: volume.
         with tempfile.TemporaryDirectory(dir=ROOT.parent) as td:
@@ -441,6 +462,9 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.sup.plan(self.a,self.k,self.folder)
             self.stage=self.folder/f"provider-attempt-{self.attempt}"
+            if self.attempt==3:
+                c.residual_custody(self.folder,s.key(self.a,self.k))
+                check(not self.stage.exists(),"residual lease exhausted")
             # Historical no-lease recovery can free either numbered slot.
             # Recover complete downloaded returns from every retained slot.
             for n in (1,2):
@@ -463,6 +487,7 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
                 if self.rows==347:
                     self.emit("WAITING_ADMISSION_CAPACITY")
                     self.sup.complete(self.a,self.k,self.folder,m,self.sup.census(self.a,self.k))
+                    close_residual(self.folder,s.key(self.a,self.k))
                     self.emit("COMPLETE_AWAITING_ADMISSION")
                 else:self.emit("LEASE_DRAINED_INCOMPLETE")
             except BaseException as exc:
@@ -517,9 +542,10 @@ def rolling(args,manifest):
                     # Crash after last durable return but before completion.
                     m=sup.plan(args.algebra,k,folder)
                     sup.complete(args.algebra,k,folder,m,sup.census(args.algebra,k))
+                    close_residual(folder,s.key(args.algebra,k))
                     failures=0;continue
                 args.logical_class=k
-                try:args.attempt=next_attempt(folder,name)
+                try:args.attempt=3 if residual_ready(folder,s.key(args.algebra,k)) else next_attempt(folder,name)
                 except ValueError as exc:
                     if str(exc)!="two provider attempts exhausted":raise
                     record=quarantine_exhausted(folder,args.algebra,k,name)

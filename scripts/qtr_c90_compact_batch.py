@@ -27,6 +27,9 @@ QUAL_HEAD = "9422215904e9efffbf9c1d6aed16480b91fc5d35"
 RESERVE = 8 * 2**30
 CAP = 3 * 2**30
 MAX_WORKERS = 8
+RESIDUAL_SCOPE = PROFILE.with_name("RESIDUAL-20261204.json")
+RESIDUAL_SHA = "c3e7696c6679e39a742e06af3ea9c9b32cfb83a9202a0f7425118023b2727c80"
+PRE_RESIDUAL_WORKER_SHA = "18fbb32146a7b55649659c23aafdc5f09375074e95f92ade4ca599f7e303cb2a"
 LEGACY_PROFILE_SHA = "e27317f3a2c80b7975d57e3acf1fe4f7e0d26aaca6960e0a21a81da410b963ae"
 ROLLING_WORKER_SHA = "281cf8c8d0cd54ecdbe346d82644a5b1b59110f00abe1c6935fe3bf3d3c010e6"
 ROLLING_BATCH_SHA = "61a340df8827f84e6b41807d86a83bda2a5d9c1abd6b098119797ae8f508fe44"
@@ -122,6 +125,30 @@ def cpu_capacity():
 def safe_width(cpus,available_bytes):
     return max(0,min(MAX_WORKERS,cpus,(available_bytes-RESERVE)//CAP))
 
+def residual_entry(key):
+    if not RESIDUAL_SCOPE.is_file():return None
+    check(digest(RESIDUAL_SCOPE)==RESIDUAL_SHA,"residual authority identity")
+    scope=read(RESIDUAL_SCOPE)
+    check(scope["record_type"]=="QTR_C90_RESIDUAL_LEASE_SCOPE/1" and scope["additional_attempt"]==3
+          and scope["quality_exposed"] is False and scope["scientific_semantics_changed"] is False,"residual authority scope")
+    return scope["classes"].get(key)
+
+def residual_allowed(lease):
+    if type(lease.get("attempt")) is not int or lease["attempt"]!=3:return False
+    if lease.get("residual_scope_sha256")!=RESIDUAL_SHA:return False
+    entry=residual_entry(lease.get("work_unit_id"))
+    return entry is not None and type(lease.get("batch")) is int and lease["batch"] in entry["missing_batches"]
+
+def residual_custody(folder,key):
+    entry=residual_entry(key)
+    check(entry is not None and digest(folder/"blocked.json")==entry["quarantine_sha256"],"residual quarantine identity")
+    for a in entry["attempts"]:
+        p=folder/f"provider-attempt-{a['number']}"
+        check(digest(p/"allocation.txt")==a["allocation_sha256"] and digest(p/"release-readback.txt")==a["release_sha256"],"residual prior allocation identity")
+    for i,sha in entry["retained_receipts"].items():
+        check(digest(folder/f"batch-{int(i):03d}.verified.json")==sha,"residual retained receipt identity")
+    return entry
+
 def lease_check(l, job, manifest, now, *, live):
     check(l.get("record_type")=="QTR_C90_PROVIDER_BATCH_LEASE/1"
           and l.get("manifest_sha256")==job["manifest_sha256"]
@@ -132,7 +159,7 @@ def lease_check(l, job, manifest, now, *, live):
           and l.get("repository_write_credentials") is False
           and valid_width(l)
           and type(l.get("attempt")) is int
-          and 1<=l["attempt"]<=manifest["retry_policy"]["max_attempts"]
+          and (1<=l["attempt"]<=manifest["retry_policy"]["max_attempts"] or residual_allowed(l))
           and isinstance(l.get("provider_execution_id"),str) and l["provider_execution_id"].strip()
           and isinstance(l.get("lease_id"),str) and l["lease_id"].strip()
           and HEX.fullmatch(str(l.get("provider_readback_sha256",""))), "provider lease binding")
@@ -175,6 +202,9 @@ def bind(folder, batch, source, manifest_path, job_path, lease_path, readback, p
     m=frozen_inputs(folder,source,a,c)
     check(type(batch) is int and 0<=batch<22 and l["batch"]==batch,"lease batch mismatch")
     e=m["entries"][batch]
+    if l["attempt"]==3:
+        residual_custody(folder,l["work_unit_id"])
+        check(not (folder/f"batch-{batch:03d}.verified.json").exists(),"residual already verified")
     b={"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","protected_head":protected_head,
        "profile_sha256":digest(PROFILE),"source_head":batches.HEAD,"activation_head":batches.ACTIVATION,
        "source_sha256":SOURCE_SHA,"evaluator_sha256":BINARY_SHA,"graph_sha256":batches.GRAPHS[a][1],
@@ -205,6 +235,8 @@ def load_binding(path, expected_sha):
     rolling_history=(a in ("soft_tropical_base_2","min_plus_hamming") and c>=3 and
         b.get("worker_script_sha256")==ROLLING_WORKER_SHA and b.get("batch_tool_sha256")==ROLLING_BATCH_SHA and b.get("lease",{}).get("workers_on_session")==1)
     if rolling_history:worker_sha=ROLLING_WORKER_SHA;batch_sha=ROLLING_BATCH_SHA
+    if b.get("worker_script_sha256")==PRE_RESIDUAL_WORKER_SHA and b.get("lease",{}).get("attempt") in (1,2):
+        worker_sha=PRE_RESIDUAL_WORKER_SHA
     expected_profile=LEGACY_PROFILE_SHA if historical or rolling_history else digest(PROFILE)
     for k,v in {"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","profile_sha256":expected_profile,
                 "source_head":batches.HEAD,"activation_head":batches.ACTIVATION,
@@ -224,7 +256,7 @@ def load_binding(path, expected_sha):
           and valid_width(l) and l["repository_write_credentials"] is False
           and l["provider_class"]!="local_batch"
           and 0<l["deadline_epoch"]-l["not_before_epoch"]<=86400
-          and type(l["attempt"]) is int and 1<=l["attempt"]<=2,"lease drift")
+          and type(l["attempt"]) is int and (1<=l["attempt"]<=2 or residual_allowed(l)),"lease drift")
     return b
 
 def available():
