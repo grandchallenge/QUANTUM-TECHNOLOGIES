@@ -16,18 +16,18 @@ PARTIAL={
 REUSE={1348:("sum_product_bsc_p_0_1",2,2),1349:("soft_tropical_base_2",1,1),
        1350:("soft_tropical_base_2",1,2),1351:("min_plus_hamming",1,1),1352:("min_plus_hamming",1,2)}
 PREFIX={"sum_product_bsc_p_0_1":"SP","soft_tropical_base_2":"ST","min_plus_hamming":"MP"}
-BACKLOG=2
+BACKLOG=8
 LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 # PR164 hybrid runner receipts remain replayable after the protected
 # AGENTS continuity adoption. No evaluator, selector, or resource change.
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
-LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df")
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
     # Accept either the current closure or that fixed protected predecessor,
     # never arbitrary old heads or a modified evaluator.
-    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df"):
+    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af"):
         if not local.git(c.ROOT,"diff","--name-only",pin,provider_head,"--",
                          "scripts","reference","execution").strip():
             return True
@@ -413,7 +413,7 @@ class Supervisor:
                     if self.status["awaiting_admission"]<BACKLOG:
                         return self._complete(a,k,folder,m,sh)
                 finally:fcntl.flock(lock,fcntl.LOCK_UN)
-                if (a,k) not in b.COLAB_LANES:self.emit("ADMISSION_BACKPRESSURE",workers=0,reason="two classes awaiting protected review")
+                if (a,k) not in b.COLAB_LANES:self.emit("ADMISSION_BACKPRESSURE",workers=0,reason="bounded admission buffer full")
                 time.sleep(30)
         finally:os.close(lock)
     def _complete(self,a,k,folder,m,sh):
@@ -540,7 +540,7 @@ class Supervisor:
                     if self.index["remaining"]==0:
                         self.emit("COMPLETE",workers=0,class_id=None,batch=None,reason=None);return
                     if self.status["awaiting_admission"]>=BACKLOG:
-                        self.emit("ADMISSION_BACKPRESSURE",workers=0,class_id=None,batch=None,reason="two classes awaiting protected review");time.sleep(60);continue
+                        self.emit("ADMISSION_BACKPRESSURE",workers=0,class_id=None,batch=None,reason="bounded admission buffer full");time.sleep(60);continue
                     choices=priority(self.index,complete,blocked)
                     if not choices:
                         self.emit("WAITING_FOR_ELIGIBLE_WORK",workers=0,class_id=None,batch=None,
