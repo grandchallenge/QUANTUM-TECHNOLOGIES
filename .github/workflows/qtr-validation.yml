@@ -66,8 +66,22 @@ jobs:
           if intake["review_cycle_status"] != "completed_referee_promoted":
               raise SystemExit("review cycle is not closed")
           PY
+      - name: Classify exact admission-only delta and validate its ledger
+        id: route
+        run: python ci/qtr_c90_admission_route.py
       - name: Run reference and adversarial tests
+        if: steps.route.outputs.route == 'full'
         run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Run C90 admission and routing regression tests
+        if: steps.route.outputs.route == 'admission'
+        run: |
+          python -m unittest discover -s tests -p 'test_qtr_c90*.py' -v
+          python -m unittest discover -s tests -p 'test_gcl_component_routing.py' -v
+      - name: Require explicit successful validation route
+        env:
+          ROUTE: ${{ steps.route.outputs.route }}
+        run: |
+          case "$ROUTE" in full|admission) ;; *) exit 1 ;; esac
       - name: Replay WP00 baseline report
         run: |
           python reference/signal_discovery.py --output /tmp/qtr-baseline.json
