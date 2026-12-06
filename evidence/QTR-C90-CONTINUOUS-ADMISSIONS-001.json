@@ -935,6 +935,24 @@
       "file": "QTR-C90-CONTINUOUS-soft_tropical_base_2-CLASS051-ADMISSION.json",
       "logical_class": 51,
       "sha256": "bf443dc57739a21adc6bae32265a35fb5e9b6c78fd9164e48ff76816a2bed5e7"
+    },
+    {
+      "algebra": "sum_product_bsc_p_0_1",
+      "file": "QTR-C90-CONTINUOUS-sum_product_bsc_p_0_1-CLASS070-ADMISSION.json",
+      "logical_class": 70,
+      "sha256": "adfcc022cc387ca02f30f9dc781a2939e75b48f97dd58903682cdf971b74ded3"
+    },
+    {
+      "algebra": "soft_tropical_base_2",
+      "file": "QTR-C90-CONTINUOUS-soft_tropical_base_2-CLASS050-ADMISSION.json",
+      "logical_class": 50,
+      "sha256": "e23c2a3d0445cccff4a5c7b0e6beb3d3811b009af143465fc110e45cf18383c1"
+    },
+    {
+      "algebra": "min_plus_hamming",
+      "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS038-ADMISSION.json",
+      "logical_class": 38,
+      "sha256": "a6dd66dcc18622c5d7e98729f6b52ce26ec8599b295f6ccdbd5dfd3ca9a2bec9"
     }
   ],
   "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
