@@ -20,7 +20,8 @@ THROUGHPUT_PIN="564bb030ad63a9d1c7efbd34ae6d044b09514881"
 RECOVERY_PIN="422716942dde015abb31caf2c278cc802031d38f"
 MAX_ADMISSION_BATCH=8
 ENDPOINT_RELEASE_PIN="3ce3c7f45c3fb076f4ea09cc8eac76156e3cc9c2"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN)
+DEPLOYMENT_PIN="8865bd1311c8694ce419ccdaa7db0d7442b61f09"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,DEPLOYMENT_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -412,6 +413,9 @@ class Controller:
                 if once:return
                 time.sleep(15 if self.active.exists() else 60)
         finally:os.close(lock)
+def require_deployment_runner(runner):
+    require(runner.name=="continuous-protected-"+DEPLOYMENT_PIN and git(runner,"rev-parse","HEAD")==DEPLOYMENT_PIN,"pinned integrated endpoint-release runner checkout")
+
 def main():
     a=argparse.ArgumentParser()
     for name in ("evidence","work","runner"):a.add_argument("--"+name,type=p.Path,required=True)
@@ -419,7 +423,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+RECOVERY_PIN and git(x.runner,"rev-parse","HEAD")==RECOVERY_PIN,"pinned continuity-rebound runner checkout")
+    require_deployment_runner(x.runner)
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")
