@@ -17,8 +17,9 @@ REFUSAL_PIN="ee99add5f450223cdc4dc6002f5d4d01bd805cdb"
 RESIDUAL_PIN="7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df"
 STAGING_PIN="702129fec8c1e04ab219aeab378787a2d20760af"
 THROUGHPUT_PIN="564bb030ad63a9d1c7efbd34ae6d044b09514881"
+RECOVERY_PIN="c5d889fe4ac5a672579d3339ad6986ddf5434883"
 MAX_ADMISSION_BATCH=8
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN)
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -49,12 +50,17 @@ def pending(index,workspace):
         if (a,k) not in admitted:result.append((f.stat().st_mtime_ns,a,k,f))
     return sorted(result)
 def residual_admission_lease(lease):
-    if type(lease.get("attempt")) is not int or lease["attempt"]!=3:return False
-    scope=ROOT/"execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261204.json"
-    expected="c3e7696c6679e39a742e06af3ea9c9b32cfb83a9202a0f7425118023b2727c80"
-    require(sha(scope)==expected and lease.get("residual_scope_sha256")==expected,"residual admission authority")
+    if type(lease.get("attempt")) is not int or type(lease.get("batch")) is not int:return False
+    base=ROOT/"execution/external/QTR-C90-EXACT-DECODER-001"
+    original="c3e7696c6679e39a742e06af3ea9c9b32cfb83a9202a0f7425118023b2727c80"
+    recovery="0bd0858c43371c655566e152ffcbee919f9b7b7a35824dd3717e981e1188bf8f"
+    expected=lease.get("residual_scope_sha256")
+    if expected==original:scope=base/"RESIDUAL-20261204.json"
+    elif expected==recovery:scope=base/"RESIDUAL-20261206.json"
+    else:return False
+    require(sha(scope)==expected,"residual admission authority")
     entry=read(scope)["classes"].get(lease.get("work_unit_id"))
-    return entry is not None and lease.get("batch") in entry["missing_batches"]
+    return entry is not None and lease["attempt"]==entry.get("additional_attempt",3) and lease["batch"] in entry["missing_batches"]
 
 def audit_coverage(f):
     """Adversary: exact roster, no duplicate selectors/receipts, reconstruct join."""
@@ -412,7 +418,7 @@ def main():
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
-    require(x.runner.name=="continuous-protected-"+THROUGHPUT_PIN and git(x.runner,"rev-parse","HEAD")==THROUGHPUT_PIN,"pinned continuity-rebound runner checkout")
+    require(x.runner.name=="continuous-protected-"+RECOVERY_PIN and git(x.runner,"rev-parse","HEAD")==RECOVERY_PIN,"pinned continuity-rebound runner checkout")
     if x.audit_only:
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")
