@@ -376,3 +376,7 @@ claim boundaries remain unchanged. No new evaluator, lease, concurrency,
 credit, or resource authority follows. Poll admission readback every 15
 seconds while an active PR exists, otherwise retain the 60-second interval.
 Full buffer still pauses new work; monitor live backlog and admission latency.
+
+### Exact physical endpoint release
+
+The friendly session alias disappearing does not establish that its provider endpoint is absent. ST053 attempt 2 lost its alias but continued to be billed as `[?]`; the original allocation and release bytes are preserved and an exact endpoint reconciliation receipt records its later server-confirmed release. Future releases require absence of the exact provider endpoint, including an authenticated server list check. If the exact endpoint becomes unlabelled, reclaim only the physical CPU assignment bound to the current durable allocation receipt, with no other named owner, using the existing pinned Colab client's ordinary unassign operation under the existing CLI lock. Never stop a different named owner. Preserve genuine attempt counts. Historical false-release records require the exact hash-bound supplemental reconciliation; no lease allowance or frozen scientific closure changes. Existing productive leases must drain naturally before the protected runner cutover.
