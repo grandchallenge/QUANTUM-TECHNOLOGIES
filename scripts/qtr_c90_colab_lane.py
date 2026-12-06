@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rolling bounded Colab class allocations; existing compact worker."""
-import argparse, fcntl, hashlib, os, pathlib, re, subprocess as sp, sys, tempfile, time, uuid
+import argparse, fcntl, hashlib, os, pathlib, re, subprocess as sp, sys, tempfile, time, traceback, uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import RLock
 import qtr_c90_continuous as s
@@ -18,6 +18,7 @@ FILES=("rows.jsonl","time.txt","stderr.txt","runtime.json")
 TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_execution.py",
  "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
  "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261204.json",
+ "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json",
  "reference/qtr_c90_native_eval_compact_refs_candidate.cpp",
  "evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
 def check(ok,msg):c.check(ok,msg)
@@ -104,7 +105,7 @@ def residual_ready(folder,key):
     entry=c.residual_entry(key)
     if entry is None or not (folder/"blocked.json").is_file():return False
     if c.digest(folder/"blocked.json")!=entry["quarantine_sha256"]:return False
-    if (folder/"provider-attempt-3").exists():
+    if (folder/f"provider-attempt-{c.residual_attempt(key)}").exists():
         return all((folder/f"batch-{i:03d}.verified.json").is_file() for i in range(22))
     c.residual_custody(folder,key)
     return True
@@ -221,8 +222,15 @@ class Lane:
                  allocated_width=self.width,active_batches=sorted(self.active),**kw))
             print(phase,self.name,self.rows,flush=True)
     def guard(self):
-        check(time.time()<self.deadline,"provider lease deadline")
-        return owned(self.name,self.pid)
+        for attempt in range(3):
+            check(time.time()<self.deadline,"provider lease deadline")
+            try:
+                result=owned(self.name,self.pid)
+                check(time.time()<self.deadline,"provider lease deadline")
+                return result
+            except (sp.TimeoutExpired,OSError):
+                if attempt==2:raise
+                time.sleep(3)
     def exec(self,code,base,timeout=90):
         self.guard();f=base/f"remote-{uuid.uuid4().hex}.py";f.write_text(code)
         return cli("exec","-s",self.name,"-f",str(f),"--timeout",str(timeout),timeout=timeout+25)
@@ -282,14 +290,21 @@ class Lane:
         transport=self.stage/"transport.tar.gz"
         with transport.open("xb") as f:
             sp.run(["git","-C",str(ROOT),"archive","--format=tar.gz",self.sup.head,*TRANSPORT],stdout=f,check=True)
-        out=self.exec(f"""from pathlib import Path
+        preflight=f"""from pathlib import Path
 import platform,shutil
-p=Path({REMOTE!r});p.mkdir(mode=0o700);(p/'parts').mkdir(mode=0o700)
+p=Path({REMOTE!r});p.mkdir(mode=0o700,exist_ok=True);(p/'parts').mkdir(mode=0o700,exist_ok=True)
+assert set(p.iterdir())=={{p/'parts'}} and not any((p/'parts').iterdir())
 assert platform.machine()=='x86_64'
 assert int(next(x for x in Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:')).split()[1])*1024 >= {c.RESERVE+c.CAP}
 assert shutil.disk_usage(p).free >= 8*1024**3
 print('STAGE_PREFLIGHT_PASS')
-""",self.stage)
+"""
+        for attempt in range(3):
+            try:
+                out=self.exec(preflight,self.stage);break
+            except (sp.TimeoutExpired,OSError):
+                if attempt==2:raise
+                time.sleep(3)
         check("STAGE_PREFLIGHT_PASS" in out,"provider preflight");self.emit("STAGING")
         for f,n in ((exe,"eval-compact"),(transport,"transport.tar.gz"),(P("/usr/bin/time"),"gnu-time")):
             self.transfer("upload",f,REMOTE+"/"+n)
@@ -361,8 +376,8 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             provider_execution_id=self.pid,lease_id=uuid.uuid4().hex,attempt=self.attempt,workers_on_session=self.width,worker_slot=slot,
             repository_write_credentials=False,not_before_epoch=int(time.time()),deadline_epoch=self.deadline,
             provider_readback_sha256=c.digest(readback))
-        if self.attempt==3:
-            lease["residual_scope_sha256"]=c.RESIDUAL_SHA
+        if self.attempt>2:
+            lease["residual_scope_sha256"]=c.RECOVERY_SHA if c.recovery_entry(s.key(self.a,self.k)) else c.RESIDUAL_SHA
             check(c.residual_allowed(lease),"residual lease outside protected missing roster")
         c.write(q/"lease.json",lease)
         # Keep ephemeral checkout expansion off the nearly-full C: volume.
@@ -475,11 +490,17 @@ else:print('LAUNCH_NOT_CLAIMED')
             self.active.discard(i)
     def resource_width(self):
         # Read actual runtime entitlement after staging, not an advertised shape.
-        out=self.exec(f"""import sys,json
+        code=f"""import sys,json
 sys.path.insert(0,{(REMOTE+'/transport/scripts')!r})
 import qtr_c90_compact_batch as c
 print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.available())))
-""",self.stage)
+"""
+        for attempt in range(3):
+            try:
+                out=self.exec(code,self.stage);break
+            except (sp.TimeoutExpired,OSError):
+                if attempt==2:raise
+                time.sleep(3)
         lines=[x for x in out.splitlines() if x.startswith("QTR_RESOURCE ")]
         check(len(lines)==1,"provider resource census missing")
         info=__import__("json").loads(lines[0].split(" ",1)[1])
@@ -532,12 +553,13 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             m=self.sup.plan(self.a,self.k,self.folder)
             self.stage=self.folder/f"provider-attempt-{self.attempt}"
-            if self.attempt==3:
+            if self.attempt>2:
+                check(self.attempt==c.residual_attempt(s.key(self.a,self.k)),"residual attempt mismatch")
                 c.residual_custody(self.folder,s.key(self.a,self.k))
                 check(not self.stage.exists(),"residual lease exhausted")
             # Historical no-lease recovery can free either numbered slot.
             # Recover complete downloaded returns from every retained slot.
-            for n in (1,2):
+            for n in range(1,max(3,self.attempt)):
                 prior=self.folder/f"provider-attempt-{n}"
                 if not prior.exists():continue
                 check(n!=self.attempt and (prior/"release-readback.txt").is_file() and
@@ -561,6 +583,15 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
                     self.emit("COMPLETE_AWAITING_ADMISSION")
                 else:self.emit("LEASE_DRAINED_INCOMPLETE")
             except BaseException as exc:
+                # Record the failing call site without command arguments or output.
+                # A transport timeout is not evidence of evaluator failure.
+                if self.stage.is_dir() and not (self.stage/"capacity-refusal.json").exists():
+                    try:
+                        c.write(self.stage/f"failure-{uuid.uuid4().hex}.json",dict(
+                            record_type="QTR_C90_PROVIDER_FAILURE/1",exception=type(exc).__name__,
+                            frames=[dict(file=P(x.filename).name,line=x.lineno,function=x.name) for x in traceback.extract_tb(exc.__traceback__)],
+                            utc=s.utc(),verified_rows=self.rows,quality_exposed=False))
+                    except OSError:pass
                 self.emit("FAILED",reason=str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__)
                 if self.pid is not None:
                     try:self.release()
@@ -615,7 +646,7 @@ def rolling(args,manifest):
                     close_residual(folder,s.key(args.algebra,k))
                     failures=0;continue
                 args.logical_class=k
-                try:args.attempt=3 if residual_ready(folder,s.key(args.algebra,k)) else next_attempt(folder,name)
+                try:args.attempt=c.residual_attempt(s.key(args.algebra,k)) if residual_ready(folder,s.key(args.algebra,k)) else next_attempt(folder,name)
                 except ValueError as exc:
                     if str(exc)!="two provider attempts exhausted":raise
                     record=quarantine_exhausted(folder,args.algebra,k,name)

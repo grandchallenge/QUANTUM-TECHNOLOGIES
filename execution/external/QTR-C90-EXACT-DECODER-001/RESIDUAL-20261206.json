@@ -1,0 +1,221 @@
+{
+  "authority": "Human Steward continuing recovery direction; separately protected integration required; issue #114 comment 7451387774",
+  "census_sha256": "0091ea536769e256b6ccec66c7ad93d28c7d9f1f55311e2b55213844a09b214c",
+  "classes": {
+    "soft_tropical_base_2/class-003": {
+      "additional_attempt": 4,
+      "attempts": [
+        {
+          "allocation_sha256": "426b05f896a84a19a7d664ad7db711c20f915dd438723dbca8b4345a4407000a",
+          "number": 1,
+          "release_sha256": "9d224e9b0619108c23861a3672319364e8ddbff28f805c652076403c9d55de73"
+        },
+        {
+          "allocation_sha256": "25c3d6841396a0d01d90543018bfb995c4253b4f11ed26fb3aea398dfa26336a",
+          "number": 2,
+          "release_sha256": "caed0e60ed95eb18e3cfd89cc628c64efdd96bfaca5abfe9f8370e3d0084f8e1"
+        },
+        {
+          "allocation_sha256": "204cfd03608b53112e288cdaeed3360282357fbeb33b1f130fe77344606aa5d1",
+          "number": 3,
+          "release_sha256": "a8f856290e5ddbfae09891e6e49a5db337f791ab69bcceec4ab0f52b53d2a591"
+        }
+      ],
+      "missing_batches": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "08d0556d8eb12cf0f5d2b96bfd475ce5668edbf77269e16f8ac59e965b292fe8",
+      "retained_receipts": {
+        "0": "b3888fce5b1dcc1fc13fccf16e97ad1ed3cd382148c09873bf5a5fe3a40d1f80",
+        "1": "d0e3089be7c3d0fd47e9d79f54bf1bd614e9ae876eb6da6a9e09102ea9d13f01",
+        "2": "2051777f6c2cfc4751ab7b73dd5a7df8d420a8ad9541d53a25263080d891b767"
+      }
+    },
+    "soft_tropical_base_2/class-009": {
+      "additional_attempt": 3,
+      "attempts": [
+        {
+          "allocation_sha256": "28c4828e26dafb721606fc562a0a4945b4fa953b911c3788113b67503d55053f",
+          "number": 1,
+          "release_sha256": "b4418baadb63f33f1f19338d42b0c02ee4db69e6146fc8ecde253a77bac87abe"
+        },
+        {
+          "allocation_sha256": "73aa23e5564ceeb08b194feda4859c1f592d7cca8173caf5d3bfe30fc9ac3caa",
+          "number": 2,
+          "release_sha256": "5b15f5035a043a5130cf9ff49393508e988e3ef3d387602803c11f8cce2d2c71"
+        }
+      ],
+      "missing_batches": [
+        17,
+        18,
+        19,
+        21
+      ],
+      "quarantine_sha256": "d697d7d195a3fa5b22c22d80d3a375be8e444f7c812e5bc6ecb2dc17720b2239",
+      "retained_receipts": {
+        "0": "a8a796bd93f4cd570c8df8919cf0c49c6b51a430678df0eb23b4d402006e2ba0",
+        "1": "30aaeb640d88da8b4f42aa2dafe4e10e21cba1e3c16f39fe207ada197d93e084",
+        "10": "778f4285628699a9e22e649d2e4e768941c669cf650bb54b11318eb1597eb558",
+        "11": "df34915b90b46e3e3c3f6b03150c4025bd8b40bc1833e0782041e8c4ec9c7fe7",
+        "12": "34310ff30732207bb22553cc18e569f5b6bdb3ace5d40d8e1d2960bd76103bac",
+        "13": "3f7a27faeb5fcfd0f9476d85ae35d16d67b914e28f9affd7685849624e275f25",
+        "14": "28f004e0ea7bdd8ec4f5a9c400675dee8ba2932b83f5cd7af209967e7b8684d9",
+        "15": "668269328fca9c33765854bcd92e40bb1c13b203e80031d11632b98b652ae0e7",
+        "16": "63c5e9e526a6f473e741b3abae276fdaec00a54b00faad230a32d4b5b844ad35",
+        "2": "52b37d2f826f76a260af520901e3d0395e533aa46510c2c721339b92f8e31006",
+        "20": "7767ddc15af009a31c5c2a6bc6377dfa7d12cf84321792a36c5e409824e406a2",
+        "3": "1b8a191e54fcf750779bb65b4969acf8f053abc19f699443eda2513a7d81da0f",
+        "4": "1669f7a536715fb79b6560dfa5975911166a588ddb9c521da355000254dba3e4",
+        "5": "aa4b5da327acc059eb1c5ff667349e02c77770a04ed0af1a72e22580dc961801",
+        "6": "ac625f69e1627e796bb059296d30cb1ceb5652292813eba66ad99aa1c489f588",
+        "7": "f6e326897f87da702a64a31521637fa08b7845c46b0d73ced7943f3e21e9deeb",
+        "8": "fcbc1202cfa089b67f8f99b8a93b48434b462eabfca5acf7558d8096a5a7eda8",
+        "9": "19915a22d792512c01e360edbd7656a2bd2fa4d74831efd0f05312fea9dff0de"
+      }
+    },
+    "soft_tropical_base_2/class-040": {
+      "additional_attempt": 3,
+      "attempts": [
+        {
+          "allocation_sha256": "1ba3532b1ad46a77368c16272f064688474b54df40cd5bf4da48444acb2b7aea",
+          "number": 1,
+          "release_sha256": "d82498efde9c7de2e25d81929aeaa0ca3813e9d8ed42630f74c45d1d690d1a98"
+        },
+        {
+          "allocation_sha256": "3dde741711d63203384a03a311df009b8e2cc8ba3fe94c17ab96a938573d9838",
+          "number": 2,
+          "release_sha256": "835367c32ac32e9bc0bc31b01c41617096614f8e2374ade1f62329b2ac174aed"
+        }
+      ],
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "1a6782859ebda057089914b875f5ab9f01e18ed44a5c0d76f0e00d7904e32da2",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-048": {
+      "additional_attempt": 3,
+      "attempts": [
+        {
+          "allocation_sha256": "ef7898b9d56d9dfede5289482c84444fd5575368846f69151fc899478260aa67",
+          "number": 1,
+          "release_sha256": "496e2604a480c868ecefa6e860aa92f32d3243dd3acc3ce82b1ab3c0cb305e69"
+        },
+        {
+          "allocation_sha256": "c23ebe57c3b5e1af6fc36729f167eb7e4859bbaa86bbc3e434f7acd71bcda9bd",
+          "number": 2,
+          "release_sha256": "2cb293fd83a3e502df842c171498f901f04001a1e92cfa6034579221a6cc890e"
+        }
+      ],
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "7fcba4e5463b839d3be9a16af3308b914038e1dede7d51616f904b8bad6403ad",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-049": {
+      "additional_attempt": 3,
+      "attempts": [
+        {
+          "allocation_sha256": "148333ddd39130b7b2a8548ed0bc61c49f3f97761e7631668e38fc8ee8d9a671",
+          "number": 1,
+          "release_sha256": "2cb293fd83a3e502df842c171498f901f04001a1e92cfa6034579221a6cc890e"
+        },
+        {
+          "allocation_sha256": "e53dde48ae4ca5167c2c396dfc8dccaed55084c39979b1b115668d6be826f909",
+          "number": 2,
+          "release_sha256": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      ],
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "6ccb70963e18716061da3b27d572716a1091bdc200538967bac68b6c807b714e",
+      "retained_receipts": {}
+    }
+  },
+  "quality_exposed": false,
+  "record_type": "QTR_C90_RESIDUAL_LEASE_SCOPE/2",
+  "scientific_semantics_changed": false
+}

@@ -196,3 +196,22 @@ class ResidualLeaseTests(unittest.TestCase):
                 self.assertEqual(mod.residual_custody(folder,"test"),entry)
                 f.write_text("tampered")
                 with self.assertRaisesRegex(ValueError,"retained receipt identity"):mod.residual_custody(folder,"test")
+
+    def test_second_recovery_scope_is_bounded_and_history_preserved(self):
+        scope=mod.read(mod.RECOVERY_SCOPE)
+        self.assertEqual(mod.digest(mod.RECOVERY_SCOPE),mod.RECOVERY_SHA)
+        self.assertEqual(len(scope['classes']),5)
+        self.assertEqual(sum(len(e['missing_batches']) for e in scope['classes'].values()),89)
+        self.assertEqual(sum(sum(min(16,347-16*i) for i in e['missing_batches']) for e in scope['classes'].values()),1399)
+        for key,e in scope['classes'].items():
+            n=e['additional_attempt'];self.assertEqual(n,4 if key.endswith('class-003') else 3)
+            self.assertEqual([a['number'] for a in e['attempts']],list(range(1,n)))
+            self.assertEqual(set(map(int,e['retained_receipts']))|set(e['missing_batches']),set(range(22)))
+            self.assertFalse(set(map(int,e['retained_receipts']))&set(e['missing_batches']))
+            lease=dict(attempt=n,work_unit_id=key,batch=e['missing_batches'][0],residual_scope_sha256=mod.RECOVERY_SHA)
+            self.assertTrue(mod.residual_allowed(lease))
+            self.assertFalse(mod.residual_allowed({**lease,'attempt':n+1}))
+            self.assertFalse(mod.residual_allowed({**lease,'work_unit_id':'soft_tropical_base_2/class-255'}))
+            for i in e['retained_receipts']:self.assertFalse(mod.residual_allowed({**lease,'batch':int(i)}))
+        key='soft_tropical_base_2/class-003';old=mod.original_residual_entry(key)
+        self.assertTrue(mod.residual_allowed(dict(attempt=3,work_unit_id=key,batch=old['missing_batches'][0],residual_scope_sha256=mod.RESIDUAL_SHA)))

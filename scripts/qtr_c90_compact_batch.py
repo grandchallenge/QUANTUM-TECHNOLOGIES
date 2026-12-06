@@ -29,6 +29,9 @@ CAP = 3 * 2**30
 MAX_WORKERS = 8
 RESIDUAL_SCOPE = PROFILE.with_name("RESIDUAL-20261204.json")
 RESIDUAL_SHA = "c3e7696c6679e39a742e06af3ea9c9b32cfb83a9202a0f7425118023b2727c80"
+RECOVERY_SCOPE = PROFILE.with_name("RESIDUAL-20261206.json")
+RECOVERY_SHA = "0bd0858c43371c655566e152ffcbee919f9b7b7a35824dd3717e981e1188bf8f"
+PRE_RECOVERY_WORKER_SHA = "382a514ce371387eb6276634b474623695b37f42b0dd8e4fd86203138890870e"
 PRE_RESIDUAL_WORKER_SHA = "18fbb32146a7b55649659c23aafdc5f09375074e95f92ade4ca599f7e303cb2a"
 LEGACY_PROFILE_SHA = "e27317f3a2c80b7975d57e3acf1fe4f7e0d26aaca6960e0a21a81da410b963ae"
 ROLLING_WORKER_SHA = "281cf8c8d0cd54ecdbe346d82644a5b1b59110f00abe1c6935fe3bf3d3c010e6"
@@ -125,7 +128,15 @@ def cpu_capacity():
 def safe_width(cpus,available_bytes):
     return max(0,min(MAX_WORKERS,cpus,(available_bytes-RESERVE)//CAP))
 
-def residual_entry(key):
+def recovery_entry(key):
+    if not RECOVERY_SCOPE.is_file():return None
+    check(digest(RECOVERY_SCOPE)==RECOVERY_SHA,"recovery authority identity")
+    scope=read(RECOVERY_SCOPE)
+    check(scope["record_type"]=="QTR_C90_RESIDUAL_LEASE_SCOPE/2" and scope["quality_exposed"] is False
+          and scope["scientific_semantics_changed"] is False,"recovery authority scope")
+    return scope["classes"].get(key)
+
+def original_residual_entry(key):
     if not RESIDUAL_SCOPE.is_file():return None
     check(digest(RESIDUAL_SCOPE)==RESIDUAL_SHA,"residual authority identity")
     scope=read(RESIDUAL_SCOPE)
@@ -133,11 +144,22 @@ def residual_entry(key):
           and scope["quality_exposed"] is False and scope["scientific_semantics_changed"] is False,"residual authority scope")
     return scope["classes"].get(key)
 
+def residual_entry(key):
+    return recovery_entry(key) or original_residual_entry(key)
+
+def residual_attempt(key):
+    entry=residual_entry(key)
+    return entry.get("additional_attempt",3) if entry else None
+
 def residual_allowed(lease):
-    if type(lease.get("attempt")) is not int or lease["attempt"]!=3:return False
-    if lease.get("residual_scope_sha256")!=RESIDUAL_SHA:return False
-    entry=residual_entry(lease.get("work_unit_id"))
-    return entry is not None and type(lease.get("batch")) is int and lease["batch"] in entry["missing_batches"]
+    if type(lease.get("attempt")) is not int or type(lease.get("batch")) is not int:return False
+    sha=lease.get("residual_scope_sha256");key=lease.get("work_unit_id")
+    if sha==RESIDUAL_SHA:
+        entry=original_residual_entry(key);attempt=3
+    elif sha==RECOVERY_SHA:
+        entry=recovery_entry(key);attempt=entry["additional_attempt"] if entry else None
+    else:return False
+    return entry is not None and lease["attempt"]==attempt and lease["batch"] in entry["missing_batches"]
 
 def residual_custody(folder,key):
     entry=residual_entry(key)
@@ -237,6 +259,8 @@ def load_binding(path, expected_sha):
     if rolling_history:worker_sha=ROLLING_WORKER_SHA;batch_sha=ROLLING_BATCH_SHA
     if b.get("worker_script_sha256")==PRE_RESIDUAL_WORKER_SHA and b.get("lease",{}).get("attempt") in (1,2):
         worker_sha=PRE_RESIDUAL_WORKER_SHA
+    if b.get("worker_script_sha256")==PRE_RECOVERY_WORKER_SHA and (b.get("lease",{}).get("attempt") in (1,2) or (b.get("lease",{}).get("residual_scope_sha256")==RESIDUAL_SHA and residual_allowed(b["lease"]))):
+        worker_sha=PRE_RECOVERY_WORKER_SHA
     expected_profile=LEGACY_PROFILE_SHA if historical or rolling_history else digest(PROFILE)
     for k,v in {"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","profile_sha256":expected_profile,
                 "source_head":batches.HEAD,"activation_head":batches.ACTIVATION,
