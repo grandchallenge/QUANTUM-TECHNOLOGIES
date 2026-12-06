@@ -959,6 +959,36 @@
       "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS051-ADMISSION.json",
       "logical_class": 51,
       "sha256": "ee745e05d8912d320a2edb46cc8af555315d635e921d06ec1eb9351acf1901b6"
+    },
+    {
+      "algebra": "sum_product_bsc_p_0_1",
+      "file": "QTR-C90-CONTINUOUS-sum_product_bsc_p_0_1-CLASS071-ADMISSION.json",
+      "logical_class": 71,
+      "sha256": "16694de8da2353858ec50b319c0b90a35de6a188461cf3c33a8fccdc487a75d7"
+    },
+    {
+      "algebra": "min_plus_hamming",
+      "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS040-ADMISSION.json",
+      "logical_class": 40,
+      "sha256": "fa7b30add75258ed2a4cde15d05bb186e284b066dfb86f69de4ab5b89300056d"
+    },
+    {
+      "algebra": "min_plus_hamming",
+      "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS053-ADMISSION.json",
+      "logical_class": 53,
+      "sha256": "f734e9587ec38b49f14aaa468bf12bb39190d06ee9c9dc0b0c1d6e931dee301a"
+    },
+    {
+      "algebra": "soft_tropical_base_2",
+      "file": "QTR-C90-CONTINUOUS-soft_tropical_base_2-CLASS003-ADMISSION.json",
+      "logical_class": 3,
+      "sha256": "2d24336d4edd7370eb7d44c5bba8a1933f602740d46735598bf70c5edbe01106"
+    },
+    {
+      "algebra": "min_plus_hamming",
+      "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS055-ADMISSION.json",
+      "logical_class": 55,
+      "sha256": "dfc2579b8744936849c7d0170374eb17e563c48bb96cec44faeaafee30fa8cbb"
     }
   ],
   "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
