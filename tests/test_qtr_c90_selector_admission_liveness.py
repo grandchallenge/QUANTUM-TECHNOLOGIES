@@ -73,3 +73,15 @@ class AdmissionLivenessTest(unittest.TestCase):
             self.assertFalse(m.residual_admission_lease({**lease,'work_unit_id':'soft_tropical_base_2/class-255'}))
             self.assertFalse(m.residual_admission_lease({**lease,'batch':True}))
             for i in e['retained_receipts']:self.assertFalse(m.residual_admission_lease({**lease,'batch':int(i)}))
+
+    def test_deployment_requires_integrated_endpoint_release_revision(self):
+        self.assertIn(m.DEPLOYMENT_PIN,m.ALLOWED_PINS)
+        self.assertIn(m.ENDPOINT_RELEASE_PIN,m.ALLOWED_PINS)
+        self.assertIn(m.RECOVERY_PIN,m.ALLOWED_PINS)
+        for pin in (m.RECOVERY_PIN,m.ENDPOINT_RELEASE_PIN):
+            with patch.object(m,'git',return_value=pin):
+                with self.assertRaises(ValueError):m.require_deployment_runner(P('continuous-protected-'+pin))
+        with patch.object(m,'git',return_value=m.DEPLOYMENT_PIN):
+            m.require_deployment_runner(P('continuous-protected-'+m.DEPLOYMENT_PIN))
+        with patch.object(m,'git',return_value=m.RECOVERY_PIN):
+            with self.assertRaises(ValueError):m.require_deployment_runner(P('continuous-protected-'+m.DEPLOYMENT_PIN))
