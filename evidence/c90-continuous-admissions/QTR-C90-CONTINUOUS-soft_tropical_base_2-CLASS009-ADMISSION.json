@@ -1,0 +1,278 @@
+{
+  "activation_head": "0c1f5591a097adc285dec4cbfc320eeebd2c65d3",
+  "algebra": "soft_tropical_base_2",
+  "authority": "grandchallenge/QUANTUM-TECHNOLOGIES#114 comment 7264237221",
+  "batch_evidence": [
+    {
+      "batch": 0,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "a8a796bd93f4cd570c8df8919cf0c49c6b51a430678df0eb23b4d402006e2ba0",
+      "rows_sha256": "9f1419d0421d513a2f6f915450db6ff37c905695a701df0a2ad2098ba87eb2c5",
+      "selectors_sha256": "a3e2c993d1f9ddf3555ab3540710682dc7e26ce5641fe415ece230b79d47eaf3"
+    },
+    {
+      "batch": 1,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "30aaeb640d88da8b4f42aa2dafe4e10e21cba1e3c16f39fe207ada197d93e084",
+      "rows_sha256": "ee8abee15ba0c1c3374038a9b22a852ba6f57b70daff8f471f53a62efad5bfa8",
+      "selectors_sha256": "2d4e747da33b404a264f0c60e7ab46e78f8319164ffa22edb5e4171eb34bb183"
+    },
+    {
+      "batch": 2,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "52b37d2f826f76a260af520901e3d0395e533aa46510c2c721339b92f8e31006",
+      "rows_sha256": "9f47c65441ee1f6feeffff6a4ed2c432dc09f54f1a5426d4b6716266d1f7137b",
+      "selectors_sha256": "8d5732653b2374639e06b3634b67a803592a852bdbde548c38598e5a81f9535a"
+    },
+    {
+      "batch": 3,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "1b8a191e54fcf750779bb65b4969acf8f053abc19f699443eda2513a7d81da0f",
+      "rows_sha256": "ea20914b65b60bded60b81b69e813558d6cddd9114869ff195bb79277ad1057c",
+      "selectors_sha256": "2733a3f02a631d70b6e5ffe2eeb73381bbc86981ed4d5aa0d029aa416d704a95"
+    },
+    {
+      "batch": 4,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "1669f7a536715fb79b6560dfa5975911166a588ddb9c521da355000254dba3e4",
+      "rows_sha256": "9909326ebabba86ea3072714b333332172a4e59a1b86d8c56c5f58313d979a39",
+      "selectors_sha256": "5a04043cffa17203bec7da3e5c9127392f2b1f0f0343dcb323d36011e612e654"
+    },
+    {
+      "batch": 5,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "aa4b5da327acc059eb1c5ff667349e02c77770a04ed0af1a72e22580dc961801",
+      "rows_sha256": "b9086de60d62ca81a2b1fb01fb079f132af44c94998b42d76f675dd8fa423112",
+      "selectors_sha256": "7c16f68adbee4300e8a250d88b0dfd7576387ddc97cc5f85da910d5a0955a27e"
+    },
+    {
+      "batch": 6,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "ac625f69e1627e796bb059296d30cb1ceb5652292813eba66ad99aa1c489f588",
+      "rows_sha256": "23abfcaa1fac42a83c2334ded366f2d713cd8f1076ae609d015b96c472ae56fe",
+      "selectors_sha256": "47d225db764fb3a32b27dffb03574cd7a6dc157b5b00b88629da368d012ee13b"
+    },
+    {
+      "batch": 7,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "f6e326897f87da702a64a31521637fa08b7845c46b0d73ced7943f3e21e9deeb",
+      "rows_sha256": "1d65eefc39e1dd54364a88f4cd8c2374c5d315839038cb895646c3c8ea44a387",
+      "selectors_sha256": "a519fc197cc3b7fa85f65acf4c8e74085f06882a6879f7e22a30fa04b59f7a59"
+    },
+    {
+      "batch": 8,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "fcbc1202cfa089b67f8f99b8a93b48434b462eabfca5acf7558d8096a5a7eda8",
+      "rows_sha256": "a4022df7ccf7d2698df2b4cc6b5a23727ce6fd11b48a3d3b93e7dbd39322c624",
+      "selectors_sha256": "e657c39bc69eb07cb845b2bc5d58bf1406b055d8fd074ec631e4f57fede2e3d5"
+    },
+    {
+      "batch": 9,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "19915a22d792512c01e360edbd7656a2bd2fa4d74831efd0f05312fea9dff0de",
+      "rows_sha256": "46a17f1b36c3fbb1218b72ac1d8e07ef0863c548d323578bd53a174e490c9ca5",
+      "selectors_sha256": "972ffed92d76d91eaa765a6f6b6986a0ddde687a72af1bc8aeaa46dca8a2ef27"
+    },
+    {
+      "batch": 10,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "778f4285628699a9e22e649d2e4e768941c669cf650bb54b11318eb1597eb558",
+      "rows_sha256": "95b3e638fcd4210e0f1f15ebda9356baa8b0586e4c31a1a1a6ba5253f81495b3",
+      "selectors_sha256": "1ae4ed108ea73b73ee85f5e7b1e2bf7301bab6e610108a831db7bdf61841915e"
+    },
+    {
+      "batch": 11,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "df34915b90b46e3e3c3f6b03150c4025bd8b40bc1833e0782041e8c4ec9c7fe7",
+      "rows_sha256": "40f13a5491e3d832bf4ae94f0cdee08467fb1aa60e3e84eb57e63c426a68183f",
+      "selectors_sha256": "6212e01119dbe1430b9ff8f5481f73bb7bda1166a05ec36dd0f260aaea832a5c"
+    },
+    {
+      "batch": 12,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "34310ff30732207bb22553cc18e569f5b6bdb3ace5d40d8e1d2960bd76103bac",
+      "rows_sha256": "c9a12128f7bfd4808c098c3436728efcf409212a37ced15ed403ce19b26b19bd",
+      "selectors_sha256": "9b78aad3dd83baa20da8f5efc9316e9bcfb72aa59939fdb2a46565493c5d1214"
+    },
+    {
+      "batch": 13,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "3f7a27faeb5fcfd0f9476d85ae35d16d67b914e28f9affd7685849624e275f25",
+      "rows_sha256": "f45c01cfb7653f872239168c8933452dd35fd4922ad10cd1388462e0ea911f8c",
+      "selectors_sha256": "6d77193161b818de485ab07f6b55e73aa14d0d6e4830e1fca87de76949bbf8b3"
+    },
+    {
+      "batch": 14,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "28f004e0ea7bdd8ec4f5a9c400675dee8ba2932b83f5cd7af209967e7b8684d9",
+      "rows_sha256": "e85b85b99bb41b7623b61141004f84047cd74987b686fd8244ec1f5bc92031d4",
+      "selectors_sha256": "c77e7ccfe6b6b9ea84d264f85db401ffc48002b46ccaa7cef9fc3a94577813f3"
+    },
+    {
+      "batch": 15,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "668269328fca9c33765854bcd92e40bb1c13b203e80031d11632b98b652ae0e7",
+      "rows_sha256": "2e4b8c9a90ea3a0b92f44d2e0bb5933793c8920fd11afadf9454f8a40dbed41f",
+      "selectors_sha256": "a4d4d5ab3d8ef69c98a5aa83bba32814d37ff7c195ee8cd23cfa4a5feca00a8f"
+    },
+    {
+      "batch": 16,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "63c5e9e526a6f473e741b3abae276fdaec00a54b00faad230a32d4b5b844ad35",
+      "rows_sha256": "38ee8b688c824e5861a86eda8712931c2167a7d71a9b359a84b7acfba535426a",
+      "selectors_sha256": "17628a0a87fc7d06b43d3f3cac894dee47192dbc37dc5c8b2a094979e3c81842"
+    },
+    {
+      "batch": 17,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "1081fc2b5e76efe463c29b0c172dfbc87fd770894da41f56ec4749512eef0c4f",
+      "rows_sha256": "34ef9374bf275f6d7e8810956f7c032e18f1a1b2fc2615cd62f307ab09c6304a",
+      "selectors_sha256": "2edac077bfaecb75bfdbb22227fea5ca915a1a8782affaf5f49d127e5a6b3091"
+    },
+    {
+      "batch": 18,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "ac27cc205d6c452effdecd184a5ee435e4fe81e287dd12fb991a82469ebdbebf",
+      "rows_sha256": "dc4970f21575b4b16b03bf044f0f57c4799f5d3593db776899ab1eb22a1145e6",
+      "selectors_sha256": "1670f3ed84d53241af9aae560e9040853bf7c186585804c7772a33479cdd7522"
+    },
+    {
+      "batch": 19,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "53a8eedeaf3a112140b559c4b6c51e7cda8612fd11996aa9a76abf752822a48b",
+      "rows_sha256": "9d56b9438a0fb185e09217b0263b89a6fa3419c1e1f6244b365aa8e8a23ee394",
+      "selectors_sha256": "183392289ad702f783f9498e9ac2261e92c71d200b1ae1139ab390f996600384"
+    },
+    {
+      "batch": 20,
+      "count": 16,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "7767ddc15af009a31c5c2a6bc6377dfa7d12cf84321792a36c5e409824e406a2",
+      "rows_sha256": "7109e5ec1e8a0906163c6dfe428df65550e911efd0333c12edf723641bda1a5f",
+      "selectors_sha256": "88eea90c8e3f6d9fb78f2ee5b14a2d2de38f9a0adcacf96cccaec623f1000f5d"
+    },
+    {
+      "batch": 21,
+      "count": 11,
+      "provenance": "COLAB_PROVIDER_CUSTODY",
+      "receipt_sha256": "c4389e6902d1b51df73078202fcbd5b551224e56d85e01b85368a6300cf5ecae",
+      "rows_sha256": "7401264a0bc2cff144f9666e5b41d95b15458274b290a365aefb3a70afa7d77a",
+      "selectors_sha256": "b6336cae139137df25c5ba609a241699cb3a3868ee5aeee1089563d62c3659f6"
+    }
+  ],
+  "campaign_admission": false,
+  "certification": false,
+  "claim_limit": "BOUNDED_ENGINEERING_ADMISSION_ONLY",
+  "completion_candidate_sha256": "f18a6d53d13c3c0d9a70bc0ab4658b04f2d94d73fced34aa536d28dde430755e",
+  "evaluator_sha256": "e9c63b0d329e165cf96a1de37ee324f52ed35a95201dae347c4c6a4a3f35384c",
+  "independent_execution_attested": false,
+  "independent_scoring_performed": false,
+  "logical_class": 9,
+  "logical_review_passes": [
+    {
+      "authority_claims": {
+        "human_authorized": false,
+        "mathcert_certified": false
+      },
+      "criteria": [
+        "347 unique frozen selector indices",
+        "22 unique bound receipts",
+        "exact ordered byte join"
+      ],
+      "effects": [
+        "material_result"
+      ],
+      "evidence": [
+        "completion-sha256:f18a6d53d13c3c0d9a70bc0ab4658b04f2d94d73fced34aa536d28dde430755e",
+        "semantic-sha256:95c69176a287f10cebc82617e944436ce9124a6645efc4fedb39938a0ba30eab",
+        "rows-sha256:801d33379f0b040a42e46334144d1bbb220941cb452ec9efaff59d6432c6b0d5"
+      ],
+      "finding": "approved",
+      "logical_pass_id": "a33cb0791de6e58c450ec5c045f5c60c10e65b5799004214f8ec6059cea12113",
+      "mode": "non_authoring_read_only",
+      "reserved_authority_ref": null,
+      "reviewer_system_id": "GCL-QTR-DETERMINISTIC-ADMISSION/1",
+      "role": "Adversary",
+      "schema_version": "1.0.0",
+      "subject": {
+        "base_commit": "5b8c818a7901f16582ba35bf0c11102ffc98dd64",
+        "commit": "8865bd1311c8694ce419ccdaa7db0d7442b61f09",
+        "dependency_closure_sha256": "e8a53fe33d88c39ed81ba5735c4b9af26e2de009d6823a8f172870194fcbcdcf",
+        "material_evidence_sha256": "f18a6d53d13c3c0d9a70bc0ab4658b04f2d94d73fced34aa536d28dde430755e",
+        "repository": "grandchallenge/QUANTUM-TECHNOLOGIES",
+        "tree": "3e73eab237a9a1b2ab29ade66f276a36226b6d04"
+      },
+      "unresolved_obligations": [],
+      "work_class": "substantive"
+    },
+    {
+      "authority_claims": {
+        "human_authorized": false,
+        "mathcert_certified": false
+      },
+      "criteria": [
+        "frozen source/binary/graph and authorized scope",
+        "semantic receipt",
+        "resource limits",
+        "no scientific promotion or independent attestation"
+      ],
+      "effects": [
+        "material_result"
+      ],
+      "evidence": [
+        "completion-sha256:f18a6d53d13c3c0d9a70bc0ab4658b04f2d94d73fced34aa536d28dde430755e",
+        "semantic-sha256:95c69176a287f10cebc82617e944436ce9124a6645efc4fedb39938a0ba30eab",
+        "rows-sha256:801d33379f0b040a42e46334144d1bbb220941cb452ec9efaff59d6432c6b0d5"
+      ],
+      "finding": "approved",
+      "logical_pass_id": "ec4bf98d163a16621fa5ad5bbeedbd7ec05f4d12dc34a4e06531606f5fc52e2b",
+      "mode": "non_authoring_read_only",
+      "reserved_authority_ref": null,
+      "reviewer_system_id": "GCL-QTR-DETERMINISTIC-ADMISSION/1",
+      "role": "Referee",
+      "schema_version": "1.0.0",
+      "subject": {
+        "base_commit": "5b8c818a7901f16582ba35bf0c11102ffc98dd64",
+        "commit": "8865bd1311c8694ce419ccdaa7db0d7442b61f09",
+        "dependency_closure_sha256": "e8a53fe33d88c39ed81ba5735c4b9af26e2de009d6823a8f172870194fcbcdcf",
+        "material_evidence_sha256": "f18a6d53d13c3c0d9a70bc0ab4658b04f2d94d73fced34aa536d28dde430755e",
+        "repository": "grandchallenge/QUANTUM-TECHNOLOGIES",
+        "tree": "3e73eab237a9a1b2ab29ade66f276a36226b6d04"
+      },
+      "unresolved_obligations": [],
+      "work_class": "substantive"
+    }
+  ],
+  "native_graph_sha256": "9647b3e7fb2ee7f6f87d7e3fe6ce6779bd756e100f86f3dc13e7dc5385b5df9a",
+  "protected_head": "8865bd1311c8694ce419ccdaa7db0d7442b61f09",
+  "quality_exposed": false,
+  "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSION/1",
+  "review": "NON_AUTHORING_READ_ONLY_ADVERSARY_AND_REFEREE_PASS",
+  "rows_sha256": "801d33379f0b040a42e46334144d1bbb220941cb452ec9efaff59d6432c6b0d5",
+  "selectors": 347,
+  "semantic_receipt_sha256": "95c69176a287f10cebc82617e944436ce9124a6645efc4fedb39938a0ba30eab",
+  "semantic_validation_status": "C90_ACTIVATED_SELECTOR_SHARD_EVALUATED",
+  "solve_readback_head": "4df44aa0e1d4225eaa90d80b65262126afc7587a",
+  "source_head": "675865123437c3d6c908c7a3af337fd4023c5d0b",
+  "verified_batches": 22
+}
