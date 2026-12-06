@@ -260,3 +260,26 @@ class ColabLaneTests(unittest.TestCase):
                 self.assertTrue(lane.residual_ready(f,key))
                 (f/'provider-attempt-4').mkdir()
                 self.assertFalse(lane.residual_ready(f,key))
+
+class ExactEndpointReleaseTests(unittest.TestCase):
+    def test_alias_disappearance_is_not_release(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as td:
+            f=pathlib.Path(td);x=SimpleNamespace(stage=f,name='qtr-owned',pid='endpoint-1')
+            orphan='[?] endpoint-1 | Hardware: CPU | Shape: High-RAM | Variant: DEFAULT'
+            empty='[colab] No active sessions found on server.'
+            with patch.object(lane,'cli',side_effect=[orphan,empty]),patch.object(lane,'reclaim_exact_orphan') as reclaim:
+                lane.Lane.release(x);self.assertEqual(reclaim.call_count,2);reclaim.assert_any_call(f,'qtr-owned','endpoint-1');reclaim.assert_any_call(f,'qtr-owned','endpoint-1',allow_reclaim=False);self.assertIsNone(x.pid)
+            self.assertEqual((f/'release-readback.txt').read_text(),empty)
+    def test_different_named_owner_never_stopped(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as td:
+            x=SimpleNamespace(stage=pathlib.Path(td),name='qtr-owned',pid='endpoint-1')
+            with patch.object(lane,'cli',return_value='[other] endpoint-1 | Hardware: CPU |') as cli,patch.object(lane,'reclaim_exact_orphan') as reclaim:
+                with self.assertRaisesRegex(ValueError,'ownership changed'):lane.Lane.release(x)
+                reclaim.assert_not_called();self.assertEqual(cli.call_count,1);self.assertEqual(x.pid,'endpoint-1');self.assertFalse((x.stage/'release-readback.txt').exists())
+    def test_historical_false_release_requires_bound_supplement(self):
+        with tempfile.TemporaryDirectory() as td:
+            f=pathlib.Path(td)/'soft_tropical_base_2'/'class-053'/'provider-attempt-2';f.mkdir(parents=True);name='qtr-owned';pid='endpoint-1'
+            a=f/'allocation.txt';r=f/'release-readback.txt';a.write_text(f'[{name}] {pid} | Hardware: CPU | Shape: High-RAM | Variant: DEFAULT');r.write_text(f'[?] {pid} | Hardware: CPU | Shape: High-RAM | Variant: DEFAULT')
+            self.assertFalse(lane.release_confirmed(f,name));d=dict(record_type='QTR_C90_ORPHAN_RELEASE/1',endpoint=pid,class_id='soft_tropical_base_2/class-053',attempt=2,allocation_sha256=lane.c.digest(a),original_release_sha256=lane.c.digest(r),provider_ids_before=[pid],provider_ids_after=[],genuine_attempt_retained=True,quality_exposed=False);p=f/'orphan-release-reconciliation-20261206.json';lane.c.write(p,d);self.assertTrue(lane.release_confirmed(f,name));r.write_text(r.read_text()+'\n');self.assertFalse(lane.release_confirmed(f,name))
