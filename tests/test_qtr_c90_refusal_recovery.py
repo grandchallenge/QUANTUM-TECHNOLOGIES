@@ -12,7 +12,7 @@ class HistoricalRefusalRecoveryTests(unittest.TestCase):
                     p=f/f"provider-attempt-{n}";p.mkdir()
                     (p/"allocation.log").write_text(r.lane.CAPACITY_REFUSAL if kind=="refused" else "allocated")
                     (p/"release-readback.txt").write_text("No active sessions found")
-                    if kind=="allocated":(p/"allocation.txt").write_text(f"owned {n}")
+                    if kind=="allocated":(p/"allocation.txt").write_text(f"[gcl-qtr-min-003-rolling] synthetic-endpoint-{n} | Hardware: CPU | Shape: High-RAM | Variant: DEFAULT")
                     attempts.append(dict(number=n,kind="explicit_refusal_no_lease" if kind=="refused" else "allocated",
                         allocation_log_sha256=r.c.digest(p/"allocation.log"),release_sha256=r.c.digest(p/"release-readback.txt"),
                         allocation_sha256=r.c.digest(p/"allocation.txt") if kind=="allocated" else None))
