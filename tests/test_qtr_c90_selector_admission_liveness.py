@@ -62,3 +62,14 @@ class AdmissionLivenessTest(unittest.TestCase):
         items=[(i,m.ALG,i,P(str(i))) for i in range(10)]
         with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=items),patch.object(m,"open_admissions",return_value=[]),patch.object(x,"publish") as publish:
             x.cycle();publish.assert_called_once_with("head",{"entries":[]},items[:8])
+
+    def test_recovery_scope_admits_only_exact_residual_batches(self):
+        scope=m.read(m.ROOT/'execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json')
+        sha='0bd0858c43371c655566e152ffcbee919f9b7b7a35824dd3717e981e1188bf8f'
+        for key,e in scope['classes'].items():
+            lease=dict(attempt=e['additional_attempt'],work_unit_id=key,batch=e['missing_batches'][0],residual_scope_sha256=sha)
+            self.assertTrue(m.residual_admission_lease(lease))
+            self.assertFalse(m.residual_admission_lease({**lease,'attempt':lease['attempt']+1}))
+            self.assertFalse(m.residual_admission_lease({**lease,'work_unit_id':'soft_tropical_base_2/class-255'}))
+            self.assertFalse(m.residual_admission_lease({**lease,'batch':True}))
+            for i in e['retained_receipts']:self.assertFalse(m.residual_admission_lease({**lease,'batch':int(i)}))

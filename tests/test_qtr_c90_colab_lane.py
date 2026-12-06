@@ -225,3 +225,38 @@ class ColabLaneTests(unittest.TestCase):
                 self.assertEqual(len(list(root.glob('provider-refusal-*'))),int(refusal))
                 self.assertEqual((root/'provider-attempt-1').exists(),not refusal)
                 self.assertEqual((root/'colab-capacity-refusal.json').exists(),refusal)
+
+    def test_guard_retries_timeout_but_not_wrong_owner(self):
+        import subprocess,time
+        x=lane.Lane.__new__(lane.Lane);x.name='test';x.pid='pid';x.deadline=time.time()+600
+        with patch.object(lane,'owned',side_effect=[subprocess.TimeoutExpired('status',30),'confirmed']) as owned,patch.object(lane.time,'sleep'):
+            self.assertEqual(x.guard(),'confirmed');self.assertEqual(owned.call_count,2)
+        with patch.object(lane,'owned',side_effect=ValueError('provider ownership changed')) as owned:
+            with self.assertRaisesRegex(ValueError,'ownership'):x.guard()
+            self.assertEqual(owned.call_count,1)
+        with patch.object(lane,'owned',side_effect=subprocess.TimeoutExpired('status',30)) as owned,patch.object(lane.time,'sleep'):
+            with self.assertRaises(subprocess.TimeoutExpired):x.guard()
+            self.assertEqual(owned.call_count,3)
+        x.deadline=time.time()-1
+        with patch.object(lane,'owned') as owned:
+            with self.assertRaisesRegex(ValueError,'deadline'):x.guard()
+            owned.assert_not_called()
+
+    def test_resource_readback_retries_transport_only(self):
+        import subprocess
+        x=lane.Lane.__new__(lane.Lane);x.stage=None
+        with patch.object(x,'exec',side_effect=[subprocess.TimeoutExpired('exec',90),'QTR_RESOURCE {"cpus":8,"available_bytes":51539607552}']) as call,patch.object(lane.time,'sleep'):
+            self.assertEqual(x.resource_width()[0],8);self.assertEqual(call.call_count,2)
+        with patch.object(x,'exec',return_value='QTR_RESOURCE {"cpus":8,"available_bytes":1073741824}') as call:
+            with self.assertRaisesRegex(ValueError,'resource envelope'):x.resource_width()
+            self.assertEqual(call.call_count,1)
+
+    def test_recovery_attempt_four_only_for_exact_st003(self):
+        key='soft_tropical_base_2/class-003';c=lane.c
+        with tempfile.TemporaryDirectory() as td:
+            f=pathlib.Path(td);(f/'blocked.json').write_text('held')
+            with patch.object(c,'residual_entry',return_value={'quarantine_sha256':c.digest(f/'blocked.json'),'additional_attempt':4}),patch.object(c,'residual_custody'):
+                (f/'provider-attempt-3').mkdir()
+                self.assertTrue(lane.residual_ready(f,key))
+                (f/'provider-attempt-4').mkdir()
+                self.assertFalse(lane.residual_ready(f,key))
