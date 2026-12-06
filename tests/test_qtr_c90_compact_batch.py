@@ -215,3 +215,11 @@ class ResidualLeaseTests(unittest.TestCase):
             for i in e['retained_receipts']:self.assertFalse(mod.residual_allowed({**lease,'batch':int(i)}))
         key='soft_tropical_base_2/class-003';old=mod.original_residual_entry(key)
         self.assertTrue(mod.residual_allowed(dict(attempt=3,work_unit_id=key,batch=old['missing_batches'][0],residual_scope_sha256=mod.RESIDUAL_SHA)))
+
+    def test_superseded_st003_scope_is_replay_only(self):
+        key='soft_tropical_base_2/class-003';old=mod.original_residual_entry(key);new=mod.recovery_entry(key)
+        lease=dict(attempt=3,work_unit_id=key,batch=old['missing_batches'][0],residual_scope_sha256=mod.RESIDUAL_SHA)
+        self.assertTrue(mod.residual_allowed(lease))
+        self.assertFalse(mod.residual_allowed(lease,live=True))
+        lease.update(attempt=4,batch=new['missing_batches'][0],residual_scope_sha256=mod.RECOVERY_SHA)
+        self.assertTrue(mod.residual_allowed(lease,live=True))

@@ -378,7 +378,7 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
             provider_readback_sha256=c.digest(readback))
         if self.attempt>2:
             lease["residual_scope_sha256"]=c.RECOVERY_SHA if c.recovery_entry(s.key(self.a,self.k)) else c.RESIDUAL_SHA
-            check(c.residual_allowed(lease),"residual lease outside protected missing roster")
+            check(c.residual_allowed(lease,live=True),"residual lease outside protected missing roster")
         c.write(q/"lease.json",lease)
         # Keep ephemeral checkout expansion off the nearly-full C: volume.
         with tempfile.TemporaryDirectory(dir=ROOT.parent) as td:
@@ -591,7 +591,7 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
                             record_type="QTR_C90_PROVIDER_FAILURE/1",exception=type(exc).__name__,
                             frames=[dict(file=P(x.filename).name,line=x.lineno,function=x.name) for x in traceback.extract_tb(exc.__traceback__)],
                             utc=s.utc(),verified_rows=self.rows,quality_exposed=False))
-                    except OSError:pass
+                    except (OSError,ValueError):pass
                 self.emit("FAILED",reason=str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__)
                 if self.pid is not None:
                     try:self.release()

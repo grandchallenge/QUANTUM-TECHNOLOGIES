@@ -151,10 +151,11 @@ def residual_attempt(key):
     entry=residual_entry(key)
     return entry.get("additional_attempt",3) if entry else None
 
-def residual_allowed(lease):
+def residual_allowed(lease, *, live=False):
     if type(lease.get("attempt")) is not int or type(lease.get("batch")) is not int:return False
     sha=lease.get("residual_scope_sha256");key=lease.get("work_unit_id")
     if sha==RESIDUAL_SHA:
+        if live and recovery_entry(key) is not None:return False
         entry=original_residual_entry(key);attempt=3
     elif sha==RECOVERY_SHA:
         entry=recovery_entry(key);attempt=entry["additional_attempt"] if entry else None
@@ -181,7 +182,7 @@ def lease_check(l, job, manifest, now, *, live):
           and l.get("repository_write_credentials") is False
           and valid_width(l)
           and type(l.get("attempt")) is int
-          and (1<=l["attempt"]<=manifest["retry_policy"]["max_attempts"] or residual_allowed(l))
+          and (1<=l["attempt"]<=manifest["retry_policy"]["max_attempts"] or residual_allowed(l,live=live))
           and isinstance(l.get("provider_execution_id"),str) and l["provider_execution_id"].strip()
           and isinstance(l.get("lease_id"),str) and l["lease_id"].strip()
           and HEX.fullmatch(str(l.get("provider_readback_sha256",""))), "provider lease binding")
@@ -224,7 +225,7 @@ def bind(folder, batch, source, manifest_path, job_path, lease_path, readback, p
     m=frozen_inputs(folder,source,a,c)
     check(type(batch) is int and 0<=batch<22 and l["batch"]==batch,"lease batch mismatch")
     e=m["entries"][batch]
-    if l["attempt"]==3:
+    if l["attempt"]>2:
         residual_custody(folder,l["work_unit_id"])
         check(not (folder/f"batch-{batch:03d}.verified.json").exists(),"residual already verified")
     b={"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","protected_head":protected_head,
