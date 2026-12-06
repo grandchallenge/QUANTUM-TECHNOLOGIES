@@ -147,13 +147,62 @@ def record_capacity_refusal(root,stage,name,sessions):
     stage.rename(archive)
     return archive
 
+def endpoint_names(text,endpoint):
+    return [name for name,pid in re.findall(r"^\[([^]]+)\] (\S+) \| Hardware:",text,re.M) if pid==endpoint]
+
+def release_confirmed(stage,name):
+    release=stage/"release-readback.txt"
+    if not release.is_file() or f"[{name}]" in release.read_text():return False
+    allocation=stage/"allocation.txt"
+    if not allocation.is_file():return True # historical no-lease/ambiguous record, never reset
+    endpoint=identity(allocation.read_text(),name)
+    if not endpoint_names(release.read_text(),endpoint):return True
+    # Preserve original false release bytes; only an exact later server readback
+    # bound to those bytes can reconcile historical orphan custody.
+    p=stage/"orphan-release-reconciliation-20261206.json"
+    if not p.is_file():return False
+    r=c.read(p)
+    return (r.get("record_type")=="QTR_C90_ORPHAN_RELEASE/1" and r.get("endpoint")==endpoint and
+            r.get("class_id")==stage.parent.parent.name+"/"+stage.parent.name and
+            r.get("attempt")==int(stage.name.rsplit("-",1)[-1]) and
+            r.get("allocation_sha256")==c.digest(allocation) and
+            r.get("original_release_sha256")==c.digest(release) and
+            endpoint in r.get("provider_ids_before",[]) and endpoint not in r.get("provider_ids_after",[]) and
+            r.get("genuine_attempt_retained") is True and r.get("quality_exposed") is False)
+
+def reclaim_exact_orphan(stage,name,endpoint,allow_reclaim=True):
+    # Only the pinned provider client's ordinary authenticated unassign method,
+    # against a physical endpoint positively bound to this allocated attempt.
+    check(identity((stage/"allocation.txt").read_text(),name)==endpoint,"orphan allocation identity")
+    code="""import sys,importlib.metadata
+from colab_cli.common import state
+assert importlib.metadata.version('google-colab-cli')=='0.7.4'
+p=sys.argv[1]
+a=[x for x in state.client.list_assignments() if x.endpoint==p]
+assert len(a)<=1
+if a:
+ assert sys.argv[2]=='reclaim','physical endpoint still allocated'
+ assert not any(s.endpoint==p for s in state.store.list().values()),'endpoint has a named owner'
+ assert a[0].accelerator.value=='NONE'
+ try:state.client.unassign(p)
+ except Exception:pass
+assert not any(x.endpoint==p for x in state.client.list_assignments()),'physical endpoint still allocated'
+print('EXACT_ENDPOINT_ABSENT')
+"""
+    fd=os.open(P("/tmp")/f"gcl-qtr-colab-cli-{os.getuid()}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        out=sp.check_output([str(P.home()/".local/share/uv/tools/google-colab-cli/bin/python"),"-I","-c",code,endpoint,"reclaim" if allow_reclaim else "verify"],stderr=sp.STDOUT,timeout=60,text=True)
+        check(out.strip().endswith("EXACT_ENDPOINT_ABSENT"),"exact endpoint unassign readback")
+    finally:os.close(fd)
+
 def next_attempt(folder,name):
     available=[]
     for n in (1,2):
         stage=folder/f"provider-attempt-{n}"
         if not stage.exists():available.append(n);continue
         release=stage/"release-readback.txt"
-        check(release.is_file() and f"[{name}]" not in release.read_text(),"previous allocation release unconfirmed")
+        check(release_confirmed(stage,name),"previous allocation release unconfirmed")
     if available:return available[0]
     raise ValueError("two provider attempts exhausted")
 
@@ -181,7 +230,7 @@ def quarantine_exhausted(folder,a,k,name):
     releases=[]
     for n in (1,2):
         p=folder/f"provider-attempt-{n}"/"release-readback.txt"
-        check(p.is_file() and f"[{name}]" not in p.read_text(),"previous allocation release unconfirmed")
+        check(release_confirmed(p.parent,name),"previous allocation release unconfirmed")
         releases.append(c.digest(p))
     receipts=sorted(folder.glob("batch-*.verified.json"))
     check(len(receipts)<22,"complete receipt set requires recovery, not quarantine")
@@ -534,16 +583,26 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
     def release(self):
         if self.pid is None:return
         text=cli("sessions",timeout=30)
-        if f"[{self.name}] {self.pid} |" in text:
-            for attempt in range(3):
+        for attempt in range(3):
+            names=endpoint_names(text,self.pid)
+            if not names:break
+            check(names in ([self.name],["?"]),"provider ownership changed")
+            if names==[self.name]:
                 owned(self.name,self.pid)
                 try:cli("stop","-s",self.name,timeout=60)
                 except (sp.SubprocessError,OSError):pass
-                text=cli("sessions",timeout=30)
-                if f"[{self.name}] {self.pid} |" not in text:break
-                time.sleep(3)
+            else:
+                reclaim_exact_orphan(self.stage,self.name,self.pid)
+            text=cli("sessions",timeout=30)
+            if not endpoint_names(text,self.pid):break
+            time.sleep(3)
+        if endpoint_names(text,self.pid):
+            c.write(self.stage/f"release-unconfirmed-{uuid.uuid4().hex}.json",dict(endpoint=self.pid,readback_sha256=hashlib.sha256(text.encode()).hexdigest(),utc=s.utc()))
+            raise ValueError("provider release not confirmed")
+        # An empty CLI list can mask authentication failure. Verify directly.
+        reclaim_exact_orphan(self.stage,self.name,self.pid,allow_reclaim=False)
+        # Only absence of the exact endpoint, never disappearance of its alias.
         (self.stage/"release-readback.txt").write_text(text)
-        check(f"[{self.name}] {self.pid} |" not in text,"provider release not confirmed")
         self.pid=None
     def run(self,manifest):
         s.local.disk_guard(self.w);self.sup.refresh();self.sup.census(self.a,self.k)
@@ -562,8 +621,7 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
             for n in range(1,max(3,self.attempt)):
                 prior=self.folder/f"provider-attempt-{n}"
                 if not prior.exists():continue
-                check(n!=self.attempt and (prior/"release-readback.txt").is_file() and
-                      self.name not in (prior/"release-readback.txt").read_text(),"prior provider attempt not reconciled")
+                check(n!=self.attempt and release_confirmed(prior,self.name),"prior provider attempt not reconciled")
                 for i,e in enumerate(m["entries"]):
                     q=prior/f"batch-{i:03d}"
                     if not (self.folder/f"batch-{i:03d}.verified.json").exists() and all((q/n).is_file() for n in ("binding.json",*FILES,"provider-readback.txt","provider-return-readback.txt")):
@@ -600,7 +658,7 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
                     try:
                         text=cli("sessions",timeout=30)
                         (self.stage/"release-readback.txt").write_text(text)
-                        if f"[{self.name}]" in text:self.emit("RELEASE_UNCONFIRMED")
+                        if not release_confirmed(self.stage,self.name):self.emit("RELEASE_UNCONFIRMED")
                     except Exception:self.emit("RELEASE_UNCONFIRMED")
                 raise
         finally:os.close(lock)
