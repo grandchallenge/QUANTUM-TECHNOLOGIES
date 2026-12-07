@@ -1277,6 +1277,12 @@
       "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS071-ADMISSION.json",
       "logical_class": 71,
       "sha256": "0c932cc898cbce124b71b1e23b0de5f1ad86fb1b0d8549b4bc65a08de3d07d2b"
+    },
+    {
+      "algebra": "soft_tropical_base_2",
+      "file": "QTR-C90-CONTINUOUS-soft_tropical_base_2-CLASS067-ADMISSION.json",
+      "logical_class": 67,
+      "sha256": "b5cb4aabcce215522e07775af17aceca6cd3cda44ec54b82fbe353209a27e750"
     }
   ],
   "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
