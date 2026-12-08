@@ -9,6 +9,7 @@ from c90_worker import api,contents,comments,head,sha,check,parse_fields,expiry,
 
 QTR="grandchallenge/QUANTUM-TECHNOLOGIES"
 ALLOWED={"QTR-C90-QUAL-SP-C002-B000-IA-001":1497}
+CONTROL={"QTR-C90-QUAL-SP-C002-B000-IA-002":1532}
 HISTORICAL={"QTR-C90-SP-C002-B000-IA-001":1328}
 REF_PATH="evidence/c90-continuous-admissions/QTR-C90-CONTINUOUS-sum_product_bsc_p_0_1-CLASS002-ADMISSION.json"
 def qtr_content(path,h):
@@ -22,12 +23,14 @@ def verify(did,n,key_dir,reference,receipt_path=None):
     b=b[0];task_commit=b["task_commit"]
     packet=json.loads(contents(f"{ROOT}/packet/{did}.json",task_commit))
     check(packet["issue"]==n and packet["dispatch_id"]==did and packet["logical_class"]==2 and packet["batch"]==0 and packet["count"]==16 and packet["algebra"]=="sum_product_bsc_p_0_1","qualification control scope")
-    if did in ALLOWED:check(packet.get("qualification_only") is True,"not qualification-only")
+    if did in ALLOWED or did in CONTROL:check(packet.get("qualification_only") is True,"not qualification-only")
+    if did in CONTROL:check(packet.get("controlled_reliability_only") is True,"not controlled replay")
     base=f"contributions/QTR-C90-SWARM-001/receipts/{did}"
     files=api(f"repos/{REPO}/contents/{base}?ref={sh}") if receipt_path is None else [dict(path=receipt_path)]
     files=[x for x in files if re.fullmatch(r"github-comment-[0-9]+\.json",Path(x["path"]).name)]
     check(len(files)==1,"exactly one protected return receipt required")
     r=json.loads(contents(files[0]["path"],sh));cid=r["github_comment_id"];actor=r["authenticated_github_actor"]
+    if did in CONTROL:check(actor=="fyremael","controlled actor mismatch")
     check(r["dispatch_id"]==did and r["github_issue_number"]==n and r["task_commit"]==task_commit and r["task_sha256"]==b["task_sha256"] and r["issue_body_sha256"]==b["issue_body_sha256"] and r["worker_reservation_enforced"] is True and r["worker_reservation_owner"]==actor and r["schema_result"]=="valid" and r["disposition_declared"]=="FINITE_CERTIFICATE" and r["security_state"]=="sealed_inline_data_no_links_no_attachments" and r["canonical_claim_effect"] is False,"protected return receipt drift")
     raw=contents(r["raw_artifact_path"],sh)
     check(sha(raw)==r["raw_sha256"],"protected ciphertext digest mismatch")
@@ -60,10 +63,10 @@ def verify(did,n,key_dir,reference,receipt_path=None):
     check(a["algebra"]==packet["algebra"] and a["logical_class"]==2 and a["source_head"]==packet["scientific_head"] and a["activation_head"]==packet["activation_head"] and a["native_graph_sha256"]==packet["graph_sha256"] and a["evaluator_sha256"]==j["evaluator_sha256"] and a["quality_exposed"] is False and ref["count"]==16 and ref["selectors_sha256"]==packet["selectors_sha256"] and ref["rows_sha256"]==sha(reference.read_bytes()),"protected reference drift")
     check(artifacts["rows.jsonl"]==reference.read_bytes(),"qualification exact full-row comparison failed")
     check(head()==sh and api(f"repos/{QTR}/commits/main")["sha"]==qh,"protected state moved during verification")
-    return dict(record_type="QTR_C90_COOPERATIVE_QUALIFICATION/1",status="FULL_16_ROW_REFERENCE_MATCH",dispatch_id=did,issue=n,comment_id=cid,worker=actor,solve_head=sh,qtr_head=qh,rows_sha256=ref["rows_sha256"],candidate_receipt_sha256=sha(p.stdout),count=16,independent_execution_attested=False,scientific_coverage_added=False,quality_exposed=False,campaign_admission=False)
+    return dict(record_type="QTR_C90_COOPERATIVE_QUALIFICATION/1",status="FULL_16_ROW_REFERENCE_MATCH",dispatch_id=did,issue=n,comment_id=cid,worker=actor,solve_head=sh,qtr_head=qh,rows_sha256=ref["rows_sha256"],candidate_receipt_sha256=sha(p.stdout),count=16,controlled_reliability_only=did in CONTROL,independent_execution_attested=False,scientific_coverage_added=False,quality_exposed=False,campaign_admission=False)
 def main():
-    a=argparse.ArgumentParser(description=__doc__);a.add_argument("--key-dir",type=Path,required=True);a.add_argument("--reference",type=Path,required=True);a.add_argument("--historical-replay",action="store_true");args=a.parse_args()
-    did,n=next(iter((HISTORICAL if args.historical_replay else ALLOWED).items()))
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument("--key-dir",type=Path,required=True);a.add_argument("--reference",type=Path,required=True);g=a.add_mutually_exclusive_group();g.add_argument("--historical-replay",action="store_true");g.add_argument("--controlled",action="store_true");args=a.parse_args()
+    did,n=next(iter((HISTORICAL if args.historical_replay else CONTROL if args.controlled else ALLOWED).items()))
     print(json.dumps(verify(did,n,args.key_dir,args.reference),sort_keys=True))
 if __name__=="__main__":
     try:main()
