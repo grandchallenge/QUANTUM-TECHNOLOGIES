@@ -164,6 +164,25 @@ def preflight(w):
         raise ValueError("effective cgroup memory not supported")
     check(available >= CAP+RESERVE, "insufficient effective memory")
 
+def preflight_archive(j):
+    if j.get("archive_transport") is None:
+        artifact = api(f"repos/grandchallenge/QUANTUM-TECHNOLOGIES/actions/artifacts/{j['artifact_id']}")
+        check(artifact["expired"] is False and expiry(artifact["expires_at"]) > time.time()+3900,
+              "graph archive expiry boundary")
+        check(artifact["digest"] == "sha256:"+j["archive_sha256"], "archive metadata drift")
+        return
+    check(j.get("qualification_only") is True and j["archive_transport"]=="QTR_C90_RELEASE_ARCHIVE/1","unexpected archive transport")
+    repo="grandchallenge/QUANTUM-TECHNOLOGIES"
+    tag="qtr-c90-frozen-inputs-001"
+    target="16e7c561fac7874951dd352445a0ad82bf77d1c9"
+    release=api(f"repos/{repo}/releases/tags/{tag}")
+    check(release["draft"] is False and release["target_commitish"]==target,"release drift")
+    check(api(f"repos/{repo}/git/ref/tags/{tag}")["object"]["sha"]==target,"release tag drift")
+    name=str(j["artifact_id"])+".zip"
+    assets=[a for a in release["assets"] if a["name"]==name]
+    check(len(assets)==1 and assets[0]["state"]=="uploaded" and assets[0]["digest"]=="sha256:"+j["archive_sha256"],"release asset drift")
+    check(assets[0]["browser_download_url"]==f"https://github.com/{repo}/releases/download/{tag}/{name}","release URL drift")
+
 def checkout(job, workspace):
     task = workspace / "task"
     task.mkdir(mode=0o700)
@@ -185,10 +204,7 @@ def checkout(job, workspace):
           and j["campaign_admission"] is False and j["input_evidence_only"] is True
           and j["count"] in (11,16), "packet binding drift")
     check((task/ROOT/"packet"/"run_shard.py").is_file(), "runner missing")
-    artifact = api(f"repos/grandchallenge/QUANTUM-TECHNOLOGIES/actions/artifacts/{j['artifact_id']}")
-    check(artifact["expired"] is False and expiry(artifact["expires_at"]) > time.time()+3900,
-          "graph archive expiry boundary")
-    check(artifact["digest"] == "sha256:"+j["archive_sha256"], "archive metadata drift")
+    preflight_archive(j)
     return task, packet
 
 def save_state(w, state):
@@ -197,6 +213,43 @@ def save_state(w, state):
         json.dump(state,f,sort_keys=True);f.flush();os.fsync(f.fileno())
     os.replace(tmp,p)
 
+def reconcile_return(w, state, actor):
+    """Resolve acknowledged or ambiguous return by authenticated exact readback.
+    An absent result is not proof of failed POST; preserve custody on uncertainty.
+    """
+    check(state["worker"]==actor,"journal actor drift")
+    job=state["job"]; n=job["issue"]
+    check(w.name==job["dispatch"] and DISPATCH.fullmatch(job["dispatch"]),"journal identity")
+    check(state["phase"] in ("RETURN_POSTING","RETURNED_CANDIDATE"),"journal phase")
+    expected=state["result_sha256"]
+    result=w/"run"/"RESULT.md"
+    check(result.is_file() and sha(result.read_bytes())==expected,"local return digest drift")
+    matches=[r for r in comments(n) if r["user"]["login"]==actor and sha(r["body"].encode())==expected and r["body"].startswith(RESULT+"\n")]
+    check(len(matches)<=1,"duplicate exact return requires controller reconciliation")
+    if not matches:
+        return {"status":"RETURN_RECEIPT_NOT_YET_OBSERVED","issue":n}
+    r=matches[0]
+    check(state.get("result_comment_id",r["id"])==r["id"],"return ID drift")
+    observed=api(f"repos/{REPO}/issues/comments/{r['id']}")
+    check(observed["user"]["login"]==actor and sha(observed["body"].encode())==expected,"return readback drift")
+    state.update(phase="RETURNED_CANDIDATE",result_comment_id=r["id"])
+    save_state(w,state)
+    return {"status":"RETURNED_CANDIDATE","issue":n,"comment_id":r["id"]}
+
+def recover_returns(root):
+    """Read local journals before discovering another job, including reserved jobs."""
+    for w in sorted(root.iterdir()):
+        if not w.is_dir() or not DISPATCH.fullmatch(w.name) or not (w/"state.json").is_file():
+            continue
+        with (w/"worker.lock").open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            state=json.loads((w/"state.json").read_text())
+            if state["phase"]=="RETURN_POSTING":
+                return reconcile_return(w,state,api("user")["login"])
+            if state["phase"] not in ("RETURNED_CANDIDATE",):
+                return {"status":"UNRESOLVED_WORKER_JOURNAL","issue":state["job"]["issue"],"phase":state["phase"]}
+    return None
+
 def execute(job, root):
     actor = api("user")["login"]
     w = root / job["dispatch"]
@@ -204,7 +257,12 @@ def execute(job, root):
     with (w/"worker.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
         # An earlier ambiguous submission is never repeated automatically.
-        check(not (w/"state.json").exists(), "prior worker state requires reconciliation")
+        if (w/"state.json").exists():
+            state=json.loads((w/"state.json").read_text())
+            if state.get("phase") in ("RETURN_POSTING","RETURNED_CANDIDATE"):
+                check(state["job"]==job,"journal task drift")
+                return reconcile_return(w,state,actor)
+            raise ValueError("prior worker state requires reconciliation")
         preflight(w)
         task,packet=checkout(job,w)
         preflight(w)
@@ -273,11 +331,16 @@ def main():
     p.add_argument("--once",action="store_true",help="opt in to one bounded job on your own host")
     p.add_argument("--workspace",type=Path,default=Path.home()/".cache/gcl-c90-worker")
     args=p.parse_args()
+    root=args.workspace.expanduser().resolve()
+    if args.once:
+        root.mkdir(mode=0o700,parents=True,exist_ok=True)
+        recovered=recover_returns(root)
+        if recovered is not None:
+            print(json.dumps(recovered,sort_keys=True));return
     h,jobs=discover()
     if not args.once or not jobs:
         print(json.dumps({"status":"AVAILABLE" if jobs else "NO_ELIGIBLE_ASSIGNMENT",
                           "queue_head":h,"assignments":jobs},sort_keys=True));return
-    root=args.workspace.expanduser().resolve();root.mkdir(mode=0o700,parents=True,exist_ok=True)
     print(json.dumps(execute(jobs[0],root),sort_keys=True))
 
 if __name__=="__main__":
