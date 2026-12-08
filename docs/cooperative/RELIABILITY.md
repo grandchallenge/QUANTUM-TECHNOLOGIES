@@ -26,3 +26,7 @@ WP05: only after these gates, activate bounded disjoint production allocation re
 ## Ownership and evidence
 
 Use the existing hourly QTR execution automation, not another scheduler. Each gate records exact protected revision, actual test identities, expected/observed behavior, disposition, resource observations and unresolved failures in the existing docket. Preserve the scientific execution controller and protected approval path. If a provider or actor cannot be independently established, explicitly record that boundary rather than impersonating one.
+
+## WP01 successor recovery
+
+The successor client adds durable per-attempt journals, exact claim/release response reconciliation, lock inheritance into the packet subprocess and live owned-process detection, resume of a not-yet-started lease, recovery of completed sealed output, and safe release of incomplete executions. Negative, expired and confirmed release paths preserve all prior attempt artifacts. An absent POST effect or conflicting same-actor command remains an evidence boundary, not permission to replay. One authenticated actor/one workspace per dispatch. Separate #1532 is a controlled same-account 16-row replay; no independent evidence. Qualification #1497 remains separate. Twelve focused worker regressions pass; live controlled replay and independent qualification still required.

@@ -10,10 +10,11 @@ D="QTR-C90-SP-C002-B000-IA-001"
 JOB=dict(issue=1328,dispatch=D,task_commit="a"*40,task_path=f"{w.ROOT}/{D}.md",
          task_sha256=w.sha(b"task"),issue_body_sha256=w.sha(b"body"))
 def event(id=9,actor=w.BOT,worker="agent",state="RESERVED",req=8,expired=False,task=None):
-    expiry=w.dt.datetime.fromtimestamp(time.time()+(-1 if expired else 600),w.dt.timezone.utc).isoformat()
+    expiry=w.dt.datetime.fromtimestamp(time.time()+(-1 if expired else 3600),w.dt.timezone.utc).isoformat()
     url=task or f"https://github.com/{w.REPO}/blob/{JOB['task_commit']}/{JOB['task_path']}"
     return dict(id=id,user=dict(login=actor),created_at="2026-12-07T00:00:00Z",
                 body=f"GCL-WORKER-RESERVATION/1\ndispatch_id: {D}\nstate: {state}\nworker: {worker}\nexpires_at: {expiry}\n\nimmutable_task: {url}\n\nGCL-QUEUE-RESPONSE-ORIGIN/1\nsource_comment_id: {req}\n")
+CLAIM=dict(id=8,user=dict(login="agent"),body="/claim",created_at="2026-12-07T00:00:00Z")
 ISSUE=dict(number=1328,state="open",body="body",labels=[{"name":"gcl-job"},{"name":"gcl-state:available"}])
 RESULT=f"{w.RESULT}\ndispatch_id: {D}\nassignment: {D}\ndisposition: FINITE_CERTIFICATE\n\n-----BEGIN PGP MESSAGE-----\nTEST\n-----END PGP MESSAGE-----\n"
 class Tests(unittest.TestCase):
@@ -41,13 +42,19 @@ class Tests(unittest.TestCase):
     def test_execute_and_return(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
+            def checkout(job,a):
+                task=a/"task";p=task/job["task_path"];p.parent.mkdir(parents=True)
+                p.write_bytes(b"task")
+                return task,task/"packet"
             def run(args,**kw):
                 p=Path(args[-1]);p.mkdir();(p/"RESULT.md").write_text(RESULT)
-            with patch.object(w,"api",side_effect=[{"login":"agent"},{"user":{"login":"agent"},"body":RESULT}]),patch.object(w,"preflight"),patch.object(w,"checkout",return_value=(root,root/"packet")),patch.object(w,"discover",return_value=("a"*40,[JOB])),patch.object(w,"head",return_value="a"*40),patch.object(w,"issue",return_value=ISSUE),patch.object(w,"comments",side_effect=[[],[event()],[event()]]),patch.object(w,"post",side_effect=[{"id":8,"user":{"login":"agent"}},{"id":11,"user":{"login":"agent"},"body":RESULT}]) as post,patch.object(w.sp,"run",side_effect=run):
+                self.assertTrue(kw["pass_fds"])
+            returned={"id":11,"user":{"login":"agent"},"body":RESULT}
+            rows=[CLAIM,event()]
+            with patch.object(w,"api",side_effect=[{"login":"agent"},returned]),patch.object(w,"preflight"),patch.object(w,"checkout",side_effect=checkout),patch.object(w,"discover",return_value=("a"*40,[JOB])),patch.object(w,"head",return_value="a"*40),patch.object(w,"issue",return_value=ISSUE),patch.object(w,"comments",side_effect=[[],rows,rows,rows]),patch.object(w,"post",side_effect=[CLAIM,returned]) as post,patch.object(w.sp,"run",side_effect=run),patch.object(w.sp,"check_output",side_effect=["a"*40,b""]),patch.object(w,"local_execution_present",return_value=False):
                 self.assertEqual(w.execute(JOB,root)["status"],"RETURNED_CANDIDATE")
                 self.assertEqual([c.args for c in post.call_args_list],[(1328,"/claim"),(1328,RESULT)])
                 self.assertEqual(json.loads((root/D/"state.json").read_text())["phase"],"RETURNED_CANDIDATE")
-                returned={"id":11,"user":{"login":"agent"},"body":RESULT}
                 with patch.object(w,"api",side_effect=[{"login":"agent"},returned]),patch.object(w,"comments",return_value=[returned]):
                     self.assertEqual(w.execute(JOB,root)["comment_id"],11)
                 self.assertEqual(post.call_count,2)
@@ -90,12 +97,45 @@ class Tests(unittest.TestCase):
             self.assertTrue(all("/actions/artifacts/" not in a.args[0] for a in api.call_args_list))
         with patch.object(w,"api",side_effect=[dict(release,assets=[dict(asset,digest="sha256:"+"b"*64)]),{"object":{"sha":target}}]):
             with self.assertRaises(ValueError):w.preflight_archive(j)
-    def test_interrupted_claim_or_release_blocks_new_work(self):
+    def test_ambiguous_command_absence_no_replay(self):
         for phase in ("CLAIM_POSTING","CLAIM_POSTED","LEASED","NO_CONFIRMED_LEASE","RELEASE_POSTING","RELEASE_POSTED"):
             with tempfile.TemporaryDirectory() as td:
                 root=Path(td);folder=root/D;folder.mkdir()
                 w.save_state(folder,dict(job=JOB,worker="agent",phase=phase))
-                with patch.object(w,"post") as post:
-                    self.assertEqual(w.recover_returns(root)["status"],"UNRESOLVED_WORKER_JOURNAL")
+                with patch.object(w,"api",return_value={"login":"agent"}),patch.object(w,"comments",return_value=[]),patch.object(w,"local_execution_present",return_value=False),patch.object(w,"post") as post:
+                    expected="RELEASE_EFFECT_UNOBSERVED" if phase.startswith("RELEASE") else "CLAIM_EFFECT_UNOBSERVED"
+                    self.assertEqual(w.recover_returns(root)["status"],expected)
                     post.assert_not_called()
+    def test_lost_claim_ack_and_completed_result(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);folder=root/D;folder.mkdir();(folder/"run").mkdir()
+            (folder/"run"/"RESULT.md").write_text(RESULT)
+            w.save_state(folder,dict(job=JOB,worker="agent",phase="CLAIM_POSTING",claim_after=7))
+            ret={"id":11,"user":{"login":"agent"},"body":RESULT}
+            with patch.object(w,"api",side_effect=[{"login":"agent"},ret]),patch.object(w,"comments",return_value=[CLAIM,event()]),patch.object(w,"local_execution_present",return_value=False),patch.object(w,"post",return_value=ret) as post:
+                self.assertEqual(w.recover_returns(root)["status"],"RETURNED_CANDIDATE")
+                post.assert_called_once_with(1328,RESULT)
+    def test_interrupted_execution_release_and_retryable_terminal(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);folder=root/D;folder.mkdir();(folder/"run").mkdir()
+            partial=folder/"run"/"rows.jsonl";partial.write_text("partial")
+            state=dict(job=JOB,worker="agent",phase="LEASED",claim_comment_id=8,reservation_comment_id=9)
+            w.save_state(folder,state)
+            rel=dict(id=10,user=dict(login="agent"),body="/release")
+            with patch.object(w,"api",return_value={"login":"agent"}),patch.object(w,"comments",return_value=[CLAIM,event()]),patch.object(w,"local_execution_present",return_value=True),patch.object(w,"post") as post:
+                self.assertEqual(w.recover_returns(root)["status"],"OWNED_EXECUTION_STILL_RUNNING");post.assert_not_called()
+            with patch.object(w,"api",return_value={"login":"agent"}),patch.object(w,"comments",return_value=[CLAIM,event()]),patch.object(w,"local_execution_present",return_value=False),patch.object(w,"post",return_value=rel) as post:
+                self.assertEqual(w.recover_returns(root)["status"],"RELEASE_RESPONSE_PENDING");post.assert_called_once_with(1328,"/release")
+            with patch.object(w,"api",return_value={"login":"agent"}),patch.object(w,"comments",return_value=[CLAIM,event(),rel,event(id=11,state="RELEASED",req=10)]),patch.object(w,"local_execution_present",return_value=False),patch.object(w,"post") as post:
+                self.assertEqual(w.recover_returns(root)["status"],"RELEASE_CONFIRMED");post.assert_not_called()
+            self.assertEqual(partial.read_text(),"partial")
+            self.assertIsNone(w.recover_returns(root))
+    def test_expired_claim_no_relaunch(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);folder=root/D;folder.mkdir()
+            w.save_state(folder,dict(job=JOB,worker="agent",phase="CLAIM_POSTED",claim_comment_id=8))
+            with patch.object(w,"api",return_value={"login":"agent"}),patch.object(w,"comments",return_value=[CLAIM,event(expired=True)]),patch.object(w,"local_execution_present",return_value=False),patch.object(w,"post") as post:
+                self.assertEqual(w.recover_returns(root)["status"],"LEASE_ENDED");post.assert_not_called()
+    def test_reject_ambiguous_same_actor_claim(self):
+        with self.assertRaises(ValueError):w.observed_command([CLAIM,dict(CLAIM,id=10)],dict(worker="agent",claim_after=7),"/claim")
 if __name__=="__main__":unittest.main()

@@ -15,6 +15,7 @@ import shutil
 import subprocess as sp
 import sys
 import time
+import uuid
 
 REPO = "grandchallenge/MATHSOLVE"
 ROOT = "handoffs/QTR-C90-SWARM-001"
@@ -22,6 +23,7 @@ DISPATCH = re.compile(r"QTR-C90-(?:QUAL-)?(SP|ST|MP)-C[0-9]{3}-B[0-9]{3}-IA-[0-9
 HEX = re.compile(r"[a-f0-9]{40}")
 BOT = "github-actions[bot]"
 RESULT = "GCL-CONTRIBUTION-RESULT/1"
+CONTROL_ISSUE = 1532
 CAP = 3 * 2**30
 RESERVE = 8 * 2**30
 
@@ -66,7 +68,7 @@ def active_labels(item):
             and {"gcl-job", "gcl-state:available"} <= labels
             and not labels & {"gcl-state:reserved", "gcl-state:returned"})
 
-def discover():
+def discover(control=False):
     h = head()
     cfg = json.loads(contents(".gcl/worker_queue/CONFIG.json", h))
     jobs = json.loads(contents(".gcl/worker_queue/JOBS.json", h))["jobs"]
@@ -78,6 +80,7 @@ def discover():
     for j in jobs:
         d = j["dispatch_id"]
         n = j["issue_number"]
+        if (n == CONTROL_ISSUE) != control:continue
         if not DISPATCH.fullmatch(d) or n not in live or str(n) in hold or not j.get("self_claimable"):
             continue
         matching = [b for b in binds if b["dispatch_id"] == d and b["github_issue_number"] == n]
@@ -212,6 +215,9 @@ def save_state(w, state):
     with tmp.open("w") as f:
         json.dump(state,f,sort_keys=True);f.flush();os.fsync(f.fileno())
     os.replace(tmp,p)
+    fd=os.open(w,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(fd)
+    finally:os.close(fd)
 
 def reconcile_return(w, state, actor):
     """Resolve acknowledged or ambiguous return by authenticated exact readback.
@@ -222,7 +228,7 @@ def reconcile_return(w, state, actor):
     check(w.name==job["dispatch"] and DISPATCH.fullmatch(job["dispatch"]),"journal identity")
     check(state["phase"] in ("RETURN_POSTING","RETURNED_CANDIDATE"),"journal phase")
     expected=state["result_sha256"]
-    result=w/"run"/"RESULT.md"
+    result=attempt_dir(w,state)/"run"/"RESULT.md"
     check(result.is_file() and sha(result.read_bytes())==expected,"local return digest drift")
     matches=[r for r in comments(n) if r["user"]["login"]==actor and sha(r["body"].encode())==expected and r["body"].startswith(RESULT+"\n")]
     check(len(matches)<=1,"duplicate exact return requires controller reconciliation")
@@ -236,99 +242,174 @@ def reconcile_return(w, state, actor):
     save_state(w,state)
     return {"status":"RETURNED_CANDIDATE","issue":n,"comment_id":r["id"]}
 
+RETRYABLE_TERMINAL={"PRECLAIM_INTERRUPTED","CLAIM_REJECTED","LEASE_ENDED","RELEASE_CONFIRMED"}
+
+def attempt_dir(w,state):
+    name=state.get("attempt")
+    if name is None:return w
+    check(re.fullmatch(r"attempt-[0-9a-f]{32}",name),"unsafe attempt name")
+    return w/name
+
+def observed_command(rows,state,body):
+    key="claim" if body=="/claim" else "release"
+    cid=state.get(key+"_comment_id")
+    if cid is not None:
+        found=[r for r in rows if r["id"]==cid]
+    else:
+        if key+"_after" not in state:return None
+        found=[r for r in rows if r["id"]>state[key+"_after"] and r["user"]["login"]==state["worker"] and r["body"].strip()==body]
+    check(len(found)<=1,"ambiguous same-actor command")
+    if not found:return None
+    r=found[0]
+    check(r["user"]["login"]==state["worker"] and r["body"].strip()==body,"command readback drift")
+    return r["id"]
+
+def response_for(rows,cid):
+    found=[r for r in rows if r["user"]["login"]==BOT and "GCL-QUEUE-RESPONSE-ORIGIN/1" in r["body"].splitlines() and f"source_comment_id: {cid}" in r["body"].splitlines()]
+    check(len(found)<=1,"duplicate authenticated command responses")
+    return found[0] if found else None
+
+def pending(state,reason):
+    return {"status":reason,"issue":state["job"]["issue"],"phase":state["phase"]}
+
+def terminal(w,state,phase):
+    state.update(phase=phase);save_state(w,state)
+    return pending(state,phase)
+
+def local_execution_present(run):
+    # Preserve custody if a packet/evaluator survived its parent.
+    for p in Path("/proc").iterdir():
+        if not p.name.isdecimal():continue
+        try:
+            if p.stat().st_uid!=os.getuid():continue
+            args=(p/"cmdline").read_bytes().split(b"\0")
+        except (FileNotFoundError,ProcessLookupError):continue
+        if any(a==os.fsencode(run) or a.startswith(os.fsencode(run)+b"/") for a in args):return True
+    return False
+
 def recover_returns(root):
-    """Read local journals before discovering another job, including reserved jobs."""
     for w in sorted(root.iterdir()):
-        if not w.is_dir() or not DISPATCH.fullmatch(w.name) or not (w/"state.json").is_file():
-            continue
+        if not w.is_dir() or not DISPATCH.fullmatch(w.name) or not (w/"state.json").is_file():continue
         with (w/"worker.lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             state=json.loads((w/"state.json").read_text())
-            if state["phase"]=="RETURN_POSTING":
-                return reconcile_return(w,state,api("user")["login"])
-            if state["phase"] not in ("RETURNED_CANDIDATE",):
-                return {"status":"UNRESOLVED_WORKER_JOURNAL","issue":state["job"]["issue"],"phase":state["phase"]}
+            if state["phase"] not in RETRYABLE_TERMINAL|{"RETURNED_CANDIDATE"}:
+                return resume(w,state,api("user")["login"],lock)
     return None
 
-def execute(job, root):
-    actor = api("user")["login"]
-    w = root / job["dispatch"]
-    w.mkdir(mode=0o700, exist_ok=True)
+def submit_result(w,state,rows):
+    job=state["job"];actor=state["worker"];n=job["issue"]
+    result=(attempt_dir(w,state)/"run"/"RESULT.md").read_text()
+    fields=parse_fields(result,RESULT)
+    check(fields.get("dispatch_id")==job["dispatch"]==fields.get("assignment")
+          and fields.get("disposition")=="FINITE_CERTIFICATE"
+          and result.count("-----BEGIN PGP MESSAGE-----")==1
+          and result.count("-----END PGP MESSAGE-----")==1
+          and len(result.encode())<60000,"sealed result contract")
+    check(not has_result(rows) and current_lease(rows,job,actor,state["claim_comment_id"])==state["reservation_comment_id"],"return custody changed")
+    state.update(phase="RETURN_POSTING",result_sha256=sha(result.encode()));save_state(w,state)
+    returned=post(n,result)
+    check(returned["user"]["login"]==actor and sha(returned["body"].encode())==state["result_sha256"],"return readback mismatch")
+    observed=api(f"repos/{REPO}/issues/comments/{returned['id']}")
+    check(observed["user"]["login"]==actor and sha(observed["body"].encode())==state["result_sha256"],"return comment readback mismatch")
+    state.update(phase="RETURNED_CANDIDATE",result_comment_id=returned["id"]);save_state(w,state)
+    return {"status":"RETURNED_CANDIDATE","issue":n,"comment_id":returned["id"]}
+
+def resume(w,state,actor,lock):
+    check(state["worker"]==actor and w.name==state["job"]["dispatch"],"journal owner or identity drift")
+    job=state["job"];n=job["issue"];phase=state["phase"]
+    if phase in ("RETURN_POSTING","RETURNED_CANDIDATE"):return reconcile_return(w,state,actor)
+    if phase=="PREPARING":return terminal(w,state,"PRECLAIM_INTERRUPTED")
+    rows=comments(n)
+    if has_result(rows):return pending(state,"RESULT_REQUIRES_RECONCILIATION")
+    run=attempt_dir(w,state)/"run"
+    if local_execution_present(run):return pending(state,"OWNED_EXECUTION_STILL_RUNNING")
+    if phase in ("RELEASE_POSTING","RELEASE_POSTED"):
+        cid=observed_command(rows,state,"/release")
+        if cid is None:return pending(state,"RELEASE_EFFECT_UNOBSERVED")
+        state.update(phase="RELEASE_POSTED",release_comment_id=cid);save_state(w,state)
+        r=response_for(rows,cid)
+        if r is None:return pending(state,"RELEASE_RESPONSE_PENDING")
+        f=parse_fields(r["body"],"GCL-WORKER-RESERVATION/1")
+        if f.get("dispatch_id")==job["dispatch"] and f.get("state")=="RELEASED" and f.get("worker")==actor:
+            return terminal(w,state,"RELEASE_CONFIRMED")
+        if r["body"].startswith("RELEASE REJECTED") and current_lease(rows,job,actor) is None:
+            return terminal(w,state,"LEASE_ENDED")
+        return pending(state,"RELEASE_RESPONSE_UNRESOLVED")
+    check(phase in ("CLAIM_POSTING","CLAIM_POSTED","NO_CONFIRMED_LEASE","LEASED"),"unknown recovery phase")
+    cid=observed_command(rows,state,"/claim")
+    if cid is None:return pending(state,"CLAIM_EFFECT_UNOBSERVED")
+    state["claim_comment_id"]=cid;save_state(w,state)
+    r=response_for(rows,cid)
+    if r is None:return pending(state,"CLAIM_RESPONSE_PENDING")
+    f=parse_fields(r["body"],"GCL-WORKER-RESERVATION/1")
+    if r["body"].startswith("CLAIM REJECTED") or r["body"].startswith("QUEUE CONTROLLER ERROR"):return terminal(w,state,"CLAIM_REJECTED")
+    check(f.get("dispatch_id")==job["dispatch"] and f.get("worker")==actor and f.get("state")=="RESERVED","claim response identity")
+    lease=current_lease(rows,job,actor)
+    if lease!=r["id"]:
+        if expiry(f["expires_at"])<=time.time() or lease is None:
+            return terminal(w,state,"LEASE_ENDED")
+        return pending(state,"DIFFERENT_LEASE")
+    check(current_lease(rows,job,actor,cid)==lease,"lease correlation")
+    check(state.get("reservation_comment_id",lease)==lease,"journal lease drift")
+    state.update(phase="LEASED",reservation_comment_id=lease);save_state(w,state)
+    if (run/"RESULT.md").is_file():return submit_result(w,state,rows)
+    if not run.exists() and expiry(f["expires_at"])>time.time()+1020:
+        task=attempt_dir(w,state)/"task"
+        packet=task/ROOT/"packet"/(job["dispatch"]+".json")
+        try:
+            preflight(attempt_dir(w,state))
+            check(sp.check_output(["git","-C",str(task),"rev-parse","HEAD"],text=True).strip()==job["task_commit"],"resume checkout drift")
+            check(not sp.check_output(["git","-C",str(task),"status","--porcelain","--untracked-files=no"]).strip(),"resume checkout dirty")
+            check(sha((task/job["task_path"]).read_bytes())==job["task_sha256"],"resume task drift")
+            sp.run([sys.executable,str(task/ROOT/"packet"/"run_shard.py"),str(packet),str(run)],cwd=task,check=True,timeout=3900,pass_fds=(lock.fileno(),))
+            return submit_result(w,state,comments(n))
+        except (OSError,sp.SubprocessError,ValueError):
+            if state["phase"]=="RETURN_POSTING":raise
+    if local_execution_present(run):return pending(state,"OWNED_EXECUTION_STILL_RUNNING")
+    rows=comments(n)
+    if has_result(rows) or current_lease(rows,job,actor,cid)!=lease:return pending(state,"CUSTODY_CHANGED")
+    state.update(phase="RELEASE_POSTING",release_after=max([r["id"] for r in rows],default=0));save_state(w,state)
+    released=post(n,"/release")
+    check(released["user"]["login"]==actor,"release actor drift")
+    state.update(phase="RELEASE_POSTED",release_comment_id=released["id"]);save_state(w,state)
+    return pending(state,"RELEASE_RESPONSE_PENDING")
+
+def execute(job,root):
+    actor=api("user")["login"]
+    if job["issue"]==CONTROL_ISSUE:check(actor=="fyremael","controlled replay requires authorized GCL operator")
+    w=root/job["dispatch"];w.mkdir(mode=0o700,exist_ok=True)
     with (w/"worker.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
-        # An earlier ambiguous submission is never repeated automatically.
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if (w/"state.json").exists():
-            state=json.loads((w/"state.json").read_text())
-            if state.get("phase") in ("RETURN_POSTING","RETURNED_CANDIDATE"):
-                check(state["job"]==job,"journal task drift")
-                return reconcile_return(w,state,actor)
-            raise ValueError("prior worker state requires reconciliation")
-        preflight(w)
-        task,packet=checkout(job,w)
-        preflight(w)
-        h,eligible=discover()
-        check(job in eligible, "assignment no longer eligible")
-        n=job["issue"]; rows=comments(n)
-        check(not has_result(rows), "prior result requires reconciliation")
-        item=issue(n)
-        check(active_labels(item) and sha(item["body"].encode())==job["issue_body_sha256"],
-              "issue state drift")
-        check(head()==h,"queue moved before claim")
-        state=dict(job=job,worker=actor,phase="CLAIM_POSTING")
+            prior=json.loads((w/"state.json").read_text())
+            check(prior["job"]==job and prior["worker"]==actor,"journal task or actor drift")
+            if prior["phase"] not in RETRYABLE_TERMINAL:return resume(w,prior,actor,lock)
+            history=w/("journal-"+uuid.uuid4().hex+".json")
+            with history.open("x") as f:
+                json.dump(prior,f,sort_keys=True);f.flush();os.fsync(f.fileno())
+        state=dict(job=job,worker=actor,phase="PREPARING",attempt="attempt-"+uuid.uuid4().hex)
         save_state(w,state)
-        request=post(n,"/claim")
-        check(request["user"]["login"]==actor, "claim actor drift")
-        state.update(phase="CLAIM_POSTED",claim_comment_id=request["id"]);save_state(w,state)
-        lease=None
+        a=attempt_dir(w,state);a.mkdir(mode=0o700)
+        preflight(a);checkout(job,a);preflight(a)
+        h,eligible=discover(control=job["issue"]==CONTROL_ISSUE);check(job in eligible,"assignment no longer eligible")
+        n=job["issue"];rows=comments(n);check(not has_result(rows),"prior result requires reconciliation")
+        item=issue(n);check(active_labels(item) and sha(item["body"].encode())==job["issue_body_sha256"],"issue state drift")
+        check(head()==h,"queue moved before claim")
+        state.update(phase="CLAIM_POSTING",claim_after=max([r["id"] for r in rows],default=0));save_state(w,state)
+        req=post(n,"/claim");check(req["user"]["login"]==actor,"claim actor drift")
+        state.update(phase="CLAIM_POSTED",claim_comment_id=req["id"]);save_state(w,state)
         until=time.monotonic()+300
         while time.monotonic()<until:
             rows=comments(n)
-            check(not has_result(rows),"result already returned")
-            lease=current_lease(rows,job,actor,request["id"])
-            if lease is not None:break
-            # An exact authenticated negative response is terminal for this claim.
-            if any(r["user"]["login"]==BOT and f"source_comment_id: {request['id']}" in r["body"].splitlines()
-                   for r in rows):
-                break
+            if response_for(rows,req["id"]) is not None:return resume(w,state,actor,lock)
             time.sleep(10)
-        if lease is None:
-            state.update(phase="NO_CONFIRMED_LEASE");save_state(w,state)
-            return {"status":"NO_CONFIRMED_LEASE","issue":n}
-        state.update(phase="LEASED",reservation_comment_id=lease);save_state(w,state)
-        try:
-            sp.run([sys.executable,str(task/ROOT/"packet"/"run_shard.py"),str(packet),str(w/"run")],
-                   cwd=task,check=True,timeout=3900)
-            result=(w/"run"/"RESULT.md").read_text()
-            fields=parse_fields(result,RESULT)
-            check(fields.get("dispatch_id")==job["dispatch"]==fields.get("assignment")
-                  and fields.get("disposition")=="FINITE_CERTIFICATE"
-                  and result.count("-----BEGIN PGP MESSAGE-----")==1
-                  and result.count("-----END PGP MESSAGE-----")==1
-                  and len(result.encode())<60000,"sealed result contract")
-            rows=comments(n)
-            check(not has_result(rows) and current_lease(rows,job,actor,request["id"])==lease,
-                  "return custody changed")
-        except (OSError,sp.SubprocessError,ValueError):
-            # Release only a still-owned reservation; no failure is turned into a result.
-            rows=comments(n)
-            if not has_result(rows) and current_lease(rows,job,actor,request["id"])==lease:
-                state.update(phase="RELEASE_POSTING");save_state(w,state)
-                released=post(n,"/release")
-                state.update(phase="RELEASE_POSTED",release_comment_id=released["id"]);save_state(w,state)
-            raise
-        state.update(phase="RETURN_POSTING",result_sha256=sha(result.encode()));save_state(w,state)
-        returned=post(n,result)
-        check(returned["user"]["login"]==actor and sha(returned["body"].encode())==state["result_sha256"],
-              "return readback mismatch")
-        observed=api(f"repos/{REPO}/issues/comments/{returned['id']}")
-        check(observed["user"]["login"]==actor and sha(observed["body"].encode())==state["result_sha256"],
-              "return comment readback mismatch")
-        state.update(phase="RETURNED_CANDIDATE",result_comment_id=returned["id"]);save_state(w,state)
-        return {"status":"RETURNED_CANDIDATE","issue":n,"comment_id":returned["id"]}
+        return pending(state,"CLAIM_RESPONSE_PENDING")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--once",action="store_true",help="opt in to one bounded job on your own host")
+    p.add_argument("--controlled",action="store_true",help="GCL operator only: separate non-scoring reliability control")
     p.add_argument("--workspace",type=Path,default=Path.home()/".cache/gcl-c90-worker")
     args=p.parse_args()
     root=args.workspace.expanduser().resolve()
@@ -337,7 +418,7 @@ def main():
         recovered=recover_returns(root)
         if recovered is not None:
             print(json.dumps(recovered,sort_keys=True));return
-    h,jobs=discover()
+    h,jobs=discover(control=args.controlled)
     if not args.once or not jobs:
         print(json.dumps({"status":"AVAILABLE" if jobs else "NO_ELIGIBLE_ASSIGNMENT",
                           "queue_head":h,"assignments":jobs},sort_keys=True));return
