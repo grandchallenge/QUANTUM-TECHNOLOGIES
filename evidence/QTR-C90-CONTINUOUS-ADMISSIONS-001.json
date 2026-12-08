@@ -1769,6 +1769,12 @@
       "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS097-ADMISSION.json",
       "logical_class": 97,
       "sha256": "516627c0e3f26b742ae4c1922abac1d762978bd26905aab88fa9328269bc5ed4"
+    },
+    {
+      "algebra": "sum_product_bsc_p_0_1",
+      "file": "QTR-C90-CONTINUOUS-sum_product_bsc_p_0_1-CLASS115-ADMISSION.json",
+      "logical_class": 115,
+      "sha256": "030e37e71e53861a1df052ca9e7b1de903270c883ce81700120ce1344974edec"
     }
   ],
   "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
