@@ -262,6 +262,13 @@ def load_binding(path, expected_sha):
         worker_sha=PRE_RESIDUAL_WORKER_SHA
     if b.get("worker_script_sha256")==PRE_RECOVERY_WORKER_SHA and (b.get("lease",{}).get("attempt") in (1,2) or (b.get("lease",{}).get("residual_scope_sha256")==RESIDUAL_SHA and residual_allowed(b["lease"]))):
         worker_sha=PRE_RECOVERY_WORKER_SHA
+    # The CHAD custody transfer changes batch routing, not the frozen
+    # selector transport or evaluator. Replay exact predecessor tool hashes.
+    # The live worker guard below still requires *current* tool hashes.
+    predecessor_worker="0b8bd82dd71ffaecc6f89d4424b9bc373b7222815438e53980203c176732abfd"
+    if b.get("batch_tool_sha256")==ROLLING_BATCH_SHA and b.get("worker_script_sha256") in (predecessor_worker,PRE_RESIDUAL_WORKER_SHA,PRE_RECOVERY_WORKER_SHA):
+        batch_sha=ROLLING_BATCH_SHA
+        if b.get("worker_script_sha256")==predecessor_worker:worker_sha=predecessor_worker
     expected_profile=LEGACY_PROFILE_SHA if historical or rolling_history else digest(PROFILE)
     for k,v in {"record_type":"QTR_C90_COMPACT_BATCH_BINDING/1","profile_sha256":expected_profile,
                 "source_head":batches.HEAD,"activation_head":batches.ACTIVATION,

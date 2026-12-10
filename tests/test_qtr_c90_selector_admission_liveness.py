@@ -5,6 +5,14 @@ P=pathlib.Path
 spec=importlib.util.spec_from_file_location("admission_liveness",P(__file__).resolve().parents[1]/"ci/qtr_c90_admission_liveness.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class AdmissionLivenessTest(unittest.TestCase):
+    def test_chad_transfer_exact_batch_provenance(self):
+        for a,k in (("min_plus_hamming",103),("soft_tropical_base_2",94)):
+            row=m.recovery_entry(a,k)
+            self.assertEqual(len(row["retained_receipts"]),8)
+            self.assertEqual(sum(m.provider_batch(a,k,i) for i in range(22)),8)
+        self.assertFalse(m.provider_batch("soft_tropical_base_2",53,0))
+        self.assertTrue(m.provider_batch("soft_tropical_base_2",200,0))
+        self.assertFalse(m.provider_batch("sum_product_bsc_p_0_1",200,0))
     def test_pending_excludes_protected_admission(self):
         with tempfile.TemporaryDirectory() as d:
             p=P(d);a=m.ALG
