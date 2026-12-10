@@ -20,8 +20,9 @@ THROUGHPUT_PIN="564bb030ad63a9d1c7efbd34ae6d044b09514881"
 RECOVERY_PIN="422716942dde015abb31caf2c278cc802031d38f"
 MAX_ADMISSION_BATCH=8
 ENDPOINT_RELEASE_PIN="3ce3c7f45c3fb076f4ea09cc8eac76156e3cc9c2"
-DEPLOYMENT_PIN="8865bd1311c8694ce419ccdaa7db0d7442b61f09"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,DEPLOYMENT_PIN)
+PRIOR_DEPLOYMENT_PIN="8865bd1311c8694ce419ccdaa7db0d7442b61f09"
+DEPLOYMENT_PIN="5c6e8c2e7bc291d18f79b5d4e08cd8b78fdfaa38"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,PRIOR_DEPLOYMENT_PIN,DEPLOYMENT_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -64,13 +65,26 @@ def residual_admission_lease(lease):
     entry=read(scope)["classes"].get(lease.get("work_unit_id"))
     return entry is not None and lease["attempt"]==entry.get("additional_attempt",3) and lease["batch"] in entry["missing_batches"]
 
+RECOVERY_ROSTER=ROOT/"execution/external/QTR-C90-EXACT-DECODER-001/CHAD-RECOVERY-20261210.json"
+RECOVERY_SHA="8e4dc487797c20e7925bd51bc24fcbb0502b35aa9637a4e57aa0f849ce8f209a"
+def recovery_entry(a,k):
+    require(sha(RECOVERY_ROSTER)==RECOVERY_SHA,"recovery authority drift")
+    r=read(RECOVERY_ROSTER)
+    require(r["record_type"]=="QTR_C90_CHAD_RECOVERY/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False,"recovery scope")
+    return r["classes"].get(f"{a}/class-{k:03d}")
+def provider_batch(a,k,i):
+    r=recovery_entry(a,k)
+    if r is not None:return str(i) in r["retained_receipts"]
+    return (a,k) in COLAB_PAIRS
+
 def audit_coverage(f):
     """Adversary: exact roster, no duplicate selectors/receipts, reconstruct join."""
     e=read(f);folder=f.parent;entries=e["batch_evidence"]
     require([b["batch"] for b in entries]==list(range(22)),"batch roster")
     seen=set();receipts=set();joined=[]
-    provider=(e["algebra"],e["logical_class"]) in COLAB_PAIRS
+    recovery=recovery_entry(e["algebra"],e["logical_class"])
     for i,b in enumerate(entries):
+        provider=provider_batch(e["algebra"],e["logical_class"],i)
         sel=folder/f"batch-{i:03d}.selectors.txt"
         require(b["count"]==min(16,347-16*i) and b["provenance"]==("COLAB_PROVIDER_CUSTODY" if provider else "CHAD_LOCAL_OS_ONLY")
                 and sha(sel)==b["selectors_sha256"],"selector/provenance")
@@ -80,6 +94,7 @@ def audit_coverage(f):
         if provider:
             stem=folder/f"batch-{i:03d}"
             r=stem.with_suffix(".verified.json");rd=read(r)
+            if recovery is not None:require(sha(r)==recovery["retained_receipts"][str(i)],"retained provider receipt identity")
             binding_path=stem.with_suffix(".binding.json");runtime_path=stem.with_suffix(".runtime.json")
             binding=read(binding_path);runtime=read(runtime_path);lease=binding["lease"]
             rows_path=stem.with_suffix(".rows.jsonl")
@@ -129,9 +144,15 @@ def audit_authority(f,runner):
             and sem["selector_count"]==347 and sem["logical_class"]==e["logical_class"] and sem["algebra"]==e["algebra"],"semantic scope")
     require(all(e[x] is False for x in ("quality_exposed","independent_execution_attested","independent_scoring_performed","certification","campaign_admission"))
             and all(sem[x] is False for x in ("quality_exposed","independent_scoring_performed","corrections_fixed","matched_comparison_performed")),"claim boundary")
-    runtime_paths=(list(f.parent.glob("batch-*.runtime.json")) if (e["algebra"],e["logical_class"]) in COLAB_PAIRS
-                   else list(f.parent.glob("batch-*/attempt-*/candidate.json")))
-    if (e["algebra"],e["logical_class"]) in COLAB_PAIRS:require(len(runtime_paths)==22,"provider runtime roster")
+    runtime_paths=[]
+    for i in range(22):
+        if provider_batch(e["algebra"],e["logical_class"],i):
+            runtime_paths.append(f.parent/f"batch-{i:03d}.runtime.json")
+        else:
+            paths=list((f.parent/f"batch-{i:03d}").glob("attempt-*/candidate.json"))
+            require(len(paths)==1,"local runtime roster")
+            runtime_paths.extend(paths)
+    require(len(runtime_paths)==22,"runtime roster")
     for c in runtime_paths:
         r=read(c)
         require(r["returncode"]==0 and r["preflight_available_bytes"]>=s.c.CAP+s.c.RESERVE
