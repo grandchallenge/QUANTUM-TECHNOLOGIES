@@ -48,15 +48,37 @@ class ContinuousTests(unittest.TestCase):
                     s.b.recovery_custody(root,a,k)
 
     def test_pair_memory_budget(self):
-        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,2),2)
-        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP-1,2),1)
-        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,1),1)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,2,cpus=8),2)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP-1,2,cpus=8),1)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,1,cpus=8),1)
+    def test_four_worker_host_and_aggregate_budget(self):
+        good=dict(free_bytes=9*2**30,cpu_percent=29)
+        for n in range(1,5):
+            self.assertEqual(s.width(s.c.RESERVE+n*s.c.CAP,4,good,8),n)
+        self.assertEqual(s.width(s.c.RESERVE+4*s.c.CAP-1,4,good,8),3)
+        self.assertEqual(s.width(s.c.RESERVE+s.c.CAP-1,4,good,8),0)
+        self.assertEqual(s.width(30*2**30,4,None,8),2)
+        self.assertEqual(s.width(30*2**30,4,good,4),2)
+        self.assertEqual(s.width(30*2**30,4,dict(good,free_bytes=7*2**30),8),3)
+        self.assertEqual(s.width(30*2**30,4,dict(good,free_bytes=5*2**30),8),2)
+        self.assertEqual(s.width(30*2**30,4,dict(good,free_bytes=3*2**30),8),0)
+        self.assertEqual(s.width(30*2**30,4,dict(good,cpu_percent=91),8),0)
+    def test_windows_telemetry_failure_does_not_expand(self):
+        from unittest.mock import patch
+        with patch.object(s.sp,"check_output",side_effect=OSError):
+            self.assertIsNone(s.windows_headroom())
+        with patch.object(s.sp,"check_output",return_value='{"free_bytes":9663676416,"cpu_percent":29}'):
+            self.assertEqual(s.windows_headroom()["cpu_percent"],29)
+    def test_four_distinct_batch_workers(self):
+        self.run_distinct_batch_workers(4)
     def test_two_distinct_batch_workers(self):
+        self.run_distinct_batch_workers(2)
+    def run_distinct_batch_workers(self,n):
         from unittest.mock import patch
         from threading import Barrier, Lock, RLock, local
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td);x=s.Supervisor.__new__(s.Supervisor)
-            x.d=x.w=x.root=root;x.workers=2;x.mutex=RLock();x.lane=local();x.lanes={}
+            x.d=x.w=x.root=root;x.workers=n;x.mutex=RLock();x.lane=local();x.lanes={}
             x.status={k:0 for k in ("durable_local_rows","durable_runtime_seconds","verified_new_rows","runtime_seconds")}
             a="sum_product_bsc_p_0_1";k=11;folder=root/a/"class-011"
             folder.mkdir(parents=True)
@@ -66,17 +88,17 @@ class ContinuousTests(unittest.TestCase):
             for i in range(22):
                 sel=folder/f"batch-{i:03d}.selectors.txt";sel.write_text(f"{i} 0\n")
                 entries.append(dict(selector_file=sel.name,count=min(16,347-16*i),selector_sha256=s.c.digest(sel)))
-            gate=Barrier(2,timeout=3);seen=[];lock=Lock()
+            gate=Barrier(n,timeout=3);tail=Barrier(2,timeout=3);seen=[];lock=Lock()
             def fake_execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds):
                 with lock:seen.append(i)
-                gate.wait()
+                (gate if i<20 else tail).wait()
                 out=folder/f"batch-{i:03d}";out.mkdir()
                 return out,dict(finished_epoch=5,started_epoch=0),True
             def digest(p):
                 if p==evaluator:return s.c.BINARY_SHA
                 if p==graph:return s.b.GRAPHS[a][1]
                 return hashlib.sha256(p.read_bytes()).hexdigest()
-            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+2*s.c.CAP):
+            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
                 x.process_class(a,k,())
                 complete.assert_called_once()
             self.assertEqual(sorted(seen),list(range(22)))

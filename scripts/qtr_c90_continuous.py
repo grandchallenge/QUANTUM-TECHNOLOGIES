@@ -21,13 +21,13 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 # PR164 hybrid runner receipts remain replayable after the protected
 # AGENTS continuity adoption. No evaluator, selector, or resource change.
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
-LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09")
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
     # Accept either the current closure or that fixed protected predecessor,
     # never arbitrary old heads or a modified evaluator.
-    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09"):
+    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53"):
         if not local.git(c.ROOT,"diff","--name-only",pin,provider_head,"--",
                          "scripts","reference","execution").strip():
             return True
@@ -40,9 +40,36 @@ def serialized(method):
             return method(self,*args,**kwargs)
     return wrapped
 
-def width(available,requested):
-    # Before allocating a pair, reserve the *sum* of both caps.
-    return 2 if requested==2 and available>=c.RESERVE+2*c.CAP else 1
+WINDOWS_PS=P("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
+HOST_GIB=2**30
+def windows_headroom():
+    # WSL MemAvailable alone cannot describe the physical Windows host.
+    # Missing telemetry never enables the expanded concurrency envelope.
+    cmd=("$o=Get-CimInstance Win32_OperatingSystem; "
+         "$p=Get-CimInstance Win32_Processor; "
+         "[pscustomobject]@{free_bytes=[int64]$o.FreePhysicalMemory*1024;"
+         "cpu_percent=[int]($p|Measure-Object LoadPercentage -Average).Average}"
+         "|ConvertTo-Json -Compress")
+    try:
+        raw=sp.check_output([str(WINDOWS_PS),"-NoProfile","-NonInteractive","-Command",cmd],text=True,timeout=15,stderr=sp.DEVNULL)
+        j=json.loads(raw)
+        if type(j["free_bytes"]) is int and j["free_bytes"]>=0 and type(j["cpu_percent"]) is int and 0<=j["cpu_percent"]<=100:
+            return j
+    except (OSError,sp.SubprocessError,ValueError,KeyError,TypeError):
+        pass
+    return None
+def width(available,requested,host=None,cpus=None):
+    # Allocate the sum of worker caps, not just the first worker's cap.
+    # Preserve at least four logical CPUs for other WSL work at width four.
+    cpus=len(os.sched_getaffinity(0)) if cpus is None else cpus
+    n=min(requested,4,max(0,(available-c.RESERVE)//c.CAP),max(1,cpus//2))
+    if requested<=2:return n
+    if host is None:return min(n,2)
+    free=host["free_bytes"];cpu=host["cpu_percent"]
+    if free<4*HOST_GIB or cpu>=90:return 0
+    if free>=8*HOST_GIB and cpu<=65:return n
+    if free>=6*HOST_GIB and cpu<=75:return min(n,3)
+    return min(n,2)
 def check(ok,msg):c.check(ok,msg)
 def atomic(p,j):
     tmp=p.with_name(p.name+".tmp")
@@ -85,11 +112,11 @@ class Supervisor:
         self.root.mkdir(mode=0o700,exist_ok=True)
         self.head=c.githead(c.ROOT);self.index=None;self.remote=None;self.anchor=None
         self.runid=uuid.uuid4().hex
-        check(workers in (1,2),"worker count")
+        check(workers in (1,2,3,4),"worker count")
         self.workers=workers;self.mutex=RLock();self.lane=thread_local();self.lanes={}
         self.status={"record_type":"QTR_C90_LIVE_STATUS/1","run_id":self.runid,
                      "phase":"STARTING","class_id":None,"batch":None,"class_verified":0,
-                     "batch_provisional":0,"workers":0,"admitted":4,"awaiting_admission":0,
+                     "batch_provisional":0,"workers":0,"requested_workers":workers,"admitted":4,"awaiting_admission":0,
                      "blocked_classes":0,"verified_new_rows":0,"runtime_seconds":0,
                      "quality_exposed":False,"independent_execution_attested":False}
         try:
@@ -500,12 +527,19 @@ class Supervisor:
                 self.emit("BATCH_SETTLED",workers=0,batch=i,batch_provisional=0)
                 del self.lane.batch
         # Only the coordinator allocates work; each batch is exclusive and
-        # both futures settle before moving to another group or class.
+        # all futures settle before moving to another group or class.
         i=0
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             while i<len(m["entries"]):
                 self.resource_wait()
-                n=min(width(c.available(),self.workers),len(m["entries"])-i)
+                host=windows_headroom() if self.workers>2 else None
+                n=min(width(c.available(),self.workers,host),len(m["entries"])-i)
+                self.emit("WIDTH_PREFLIGHT",workers=0,batch=i,planned_workers=n,
+                          windows_host_available_bytes=host["free_bytes"] if host is not None else None,
+                          windows_host_cpu_percent=host["cpu_percent"] if host is not None else None)
+                if n==0:
+                    self.emit("RESOURCE_WAIT",workers=0,reason="aggregate memory or physical host headroom")
+                    time.sleep(60);continue
                 with self.mutex:self.lanes.clear()
                 futures=[pool.submit(batch,j,m["entries"][j]) for j in range(i,i+n)]
                 for future in futures:
@@ -579,7 +613,7 @@ class Supervisor:
 def main():
     p=argparse.ArgumentParser()
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
-    p.add_argument("--workers",type=int,choices=(1,2),default=2)
+    p.add_argument("--workers",type=int,choices=(1,2,3,4),default=2)
     p.add_argument("--verify-class",nargs=2,metavar=("ALGEBRA","CLASS"))
     a=p.parse_args();s=Supervisor(a.evidence,a.work,a.solve,a.workers)
     if a.verify_class:
