@@ -21,13 +21,13 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 # PR164 hybrid runner receipts remain replayable after the protected
 # AGENTS continuity adoption. No evaluator, selector, or resource change.
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
-LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f")
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
     # Accept either the current closure or that fixed protected predecessor,
     # never arbitrary old heads or a modified evaluator.
-    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f"):
+    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09"):
         if not local.git(c.ROOT,"diff","--name-only",pin,provider_head,"--",
                          "scripts","reference","execution").strip():
             return True
@@ -53,8 +53,8 @@ def key(a,k):return f"{a}/class-{k:03d}"
 def priority(index,completed,blocked):
     candidates=[(j["algebra"],j["logical_class"]) for j in index["work_units"]
                 if j["work_unit_id"] not in completed and j["work_unit_id"] not in blocked
-                and (j["algebra"],j["logical_class"]) not in b.COLAB_LANES]
-    return sorted(candidates,key=lambda z:(list(PARTIAL).index(z) if z in PARTIAL else 3,
+                and b.local_eligible(j["algebra"],j["logical_class"])]
+    return sorted(candidates,key=lambda z:(list(PARTIAL).index(z) if z in PARTIAL else 3 if b.recovery_entry(*z) is not None else 4,
                                          list(PREFIX).index(z[0]),z[1]))
 def exact_scope(j,a,k,i,sel):
     check(j==dict(algebra=a,logical_class=k,batch=i,count=min(16,347-16*i),selectors_sha256=c.digest(sel)),
@@ -363,13 +363,14 @@ class Supervisor:
               f"[{name}] {provider} |" in p.read_text() for p in (pre,post)),"owned provider readback")
         return rows,receipt
     def collect(self,a,k,folder,m):
+        b.recovery_custody(folder,a,k)
         entries=[];raw=[];selectors=[]
         for i,e in enumerate(m["entries"]):
             sel=folder/e["selector_file"]
             j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
             exact_scope(j,a,k,i,sel)
             reuse,expected=self.old_candidate(a,k,i,sel,j)
-            if (a,k) in b.COLAB_LANES:
+            if b.class_provenance(a,k,i)=="COLAB_PROVIDER_CUSTODY":
                 rows,receipt=self.provider_batch(a,k,folder,i,e)
             elif reuse:rows,receipt=reuse
             else:
@@ -387,7 +388,7 @@ class Supervisor:
                 check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
             c.verify_rows(j,sel,rows)
             entries.append(dict(batch=i,count=j["count"],selectors_sha256=c.digest(sel),
-                                rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance=b.class_provenance(a,k)))
+                                rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance=b.class_provenance(a,k,i)))
             raw.append(rows.read_bytes());selectors.append(sel.read_bytes())
         check([e["batch"] for e in entries]==list(range(22)) and sum(e["count"] for e in entries)==347,
               "complete class coverage")
@@ -413,7 +414,7 @@ class Supervisor:
                     if self.status["awaiting_admission"]<BACKLOG:
                         return self._complete(a,k,folder,m,sh)
                 finally:fcntl.flock(lock,fcntl.LOCK_UN)
-                if (a,k) not in b.COLAB_LANES:self.emit("ADMISSION_BACKPRESSURE",workers=0,reason="bounded admission buffer full")
+                if b.local_eligible(a,k):self.emit("ADMISSION_BACKPRESSURE",workers=0,reason="bounded admission buffer full")
                 time.sleep(30)
         finally:os.close(lock)
     def _complete(self,a,k,folder,m,sh):
@@ -435,7 +436,12 @@ class Supervisor:
             quality_exposed=False,independent_execution_attested=False,independent_scoring_performed=False,
             certification=False,campaign_admission=False)
         c.write(folder/"completion.json",result)
-        if (a,k) not in b.COLAB_LANES:
+        if b.recovery_entry(a,k) is not None:
+            src=folder/"blocked.json";dst=folder/"blocked-chad-recovery-20261210.json"
+            if src.exists():
+                check(not dst.exists(),"duplicate historical quarantine")
+                src.rename(dst)
+        if b.local_eligible(a,k):
             self.emit("CLASS_COMPLETE",workers=0,class_verified=347,batch_provisional=0,batch=None,reason=None)
     def verify_complete(self,a,k):
         import tempfile
@@ -462,8 +468,11 @@ class Supervisor:
         observed=sp.check_output(["colab","sessions"],timeout=60,text=True)
         names=set(re.findall(r"\[([^\]]*(?:qtr|c90)[^\]]*)\]",observed,re.I))
         check(names<=set(b.COLAB_LANES.values()),"unallocated external QTR session present")
-        check((a,k) not in b.COLAB_LANES,"local work overlaps provider allocation")
+        check(b.local_eligible(a,k),"local work overlaps provider allocation")
         folder=self.root/a/f"class-{k:03d}";folder.parent.mkdir(mode=0o700,exist_ok=True)
+        if b.recovery_entry(a,k) is not None:
+            check(b.COLAB_LANES[a,k] not in names,"transferred provider still active")
+            b.recovery_custody(folder,a,k)
         m=self.plan(a,k,folder)
         evaluator=self.w/"eval-compact";graph=self.w/"graphs"/f"compiled-{a}.qtrbin"
         check(c.digest(evaluator)==c.BINARY_SHA and c.digest(graph)==b.GRAPHS[a][1],"qualified graph or binary changed")
@@ -475,6 +484,10 @@ class Supervisor:
                 sel=folder/e["selector_file"]
                 j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
                 exact_scope(j,a,k,i,sel)
+                if b.class_provenance(a,k,i)=="COLAB_PROVIDER_CUSTODY":
+                    check(b.recovery_entry(a,k) is not None,"unexpected provider batch on CHAD")
+                    self.provider_batch(a,k,folder,i,e)
+                    return j["count"],0,0,False
                 reuse,expected=self.old_candidate(a,k,i,sel,j)
                 if reuse:return j["count"],0,0,False
                 out,r,new=self.execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds)
@@ -513,7 +526,10 @@ class Supervisor:
         for a in b.GRAPHS:
             for folder in (self.root/a).glob("class-*"):
                 if (folder/"completion.json").is_file():complete.add(a+"/"+folder.name)
-                if (folder/"blocked.json").is_file():blocked.add(a+"/"+folder.name)
+                k=int(folder.name.split("-")[1])
+                if ((folder/"blocked.json").is_file() and b.recovery_entry(a,k) is None
+                    or (folder/"chad-recovery-failed.json").is_file()):
+                    blocked.add(a+"/"+folder.name)
                 for p in folder.glob("batch-*.verified.json"):
                     if (a,int(folder.name.split("-")[1])) in b.COLAB_LANES:provider_rows+=c.read(p)["count"]
                 for p in folder.glob("batch-*/attempt-*/candidate.json"):
@@ -555,7 +571,7 @@ class Supervisor:
                             self.emit("RETRY_WAIT",workers=0,reason="protected readback moved");time.sleep(60);continue
                         if str(exc)=="protected execution closure changed":raise
                         folder=self.root/a/f"class-{k:03d}";folder.mkdir(parents=True,mode=0o700,exist_ok=True)
-                        p=folder/"blocked.json"
+                        p=folder/("chad-recovery-failed.json" if b.recovery_entry(a,k) is not None else "blocked.json")
                         if not p.exists():c.write(p,dict(status="CLASS_BLOCKED",class_id=key(a,k),reason=str(exc),utc=utc()))
                         self.emit("CLASS_BLOCKED",workers=0,reason="class custody or evidence boundary; advancing eligible work")
                 except (sp.SubprocessError,TimeoutError):

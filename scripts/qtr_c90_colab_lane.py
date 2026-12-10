@@ -93,7 +93,7 @@ def budget(text):
 def next_class(index,a,root,slot=0,width=1):
     for j in sorted(index["work_units"],key=lambda j:j["logical_class"]):
         k=j["logical_class"]
-        if j["algebra"]!=a or (a,k) not in b.COLAB_LANES or (k-3)%width!=slot:continue
+        if j["algebra"]!=a or b.local_eligible(a,k) or (k-3)%width!=slot:continue
         folder=root/a/f"class-{k:03d}"
         if (folder/"completion.json").exists():continue
         if (folder/"blocked.json").exists():
@@ -256,7 +256,7 @@ def prepare_manifest(d):
 class Lane:
     def __init__(self,args):
         self.d=args.evidence;self.w=args.work;self.a=args.algebra;self.k=args.logical_class
-        check((self.a,self.k) in b.COLAB_LANES,"unallocated class")
+        check(not b.local_eligible(self.a,self.k) and (self.a,self.k) in b.COLAB_LANES,"unallocated class")
         self.name=b.COLAB_LANES[self.a,self.k]
         self.sup=s.Supervisor(self.d,self.w,args.solve,2);self.root=self.sup.root
         self.folder=self.root/self.a/f"class-{self.k:03d}"

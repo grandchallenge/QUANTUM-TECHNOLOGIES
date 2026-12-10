@@ -1,0 +1,1025 @@
+{
+  "authority": "Human Steward 2026-12-09 Pacific: recover blocked classes and run on CHAD until Colab replenished",
+  "baseline": "3b581317c1a6bd10cf935aef1f6101cd8ee7339c",
+  "classes": {
+    "min_plus_hamming/class-090": {
+      "attempts": {
+        "1": {
+          "allocation.log": "a2e2ff1df1eaacb339a35c7dddd57e9356ea95031909389c830b24e2df2d8d27",
+          "allocation.txt": "1ecd7adf26250e3f0df09cbf1e3811148667841ff1a8e5296a686da61411aaa0",
+          "release-readback.txt": "800289c4caccadd47ca2ccd258498695ae9e72dec8c19ff40ebb50810cc58d01"
+        },
+        "2": {
+          "allocation.log": "a2e2ff1df1eaacb339a35c7dddd57e9356ea95031909389c830b24e2df2d8d27",
+          "allocation.txt": "4aec9f7eb10b7fa86fc3fab619cfd14cdb549028b7b36b5c305a51d74212f929",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "47e264b45b6cae5e7e3451413494e2494b7ca3c5b7ea6b7c5c560a3cea74459f",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-092": {
+      "attempts": {
+        "1": {
+          "allocation.log": "11a50c82e907db397bc4143765ccbcf535e52bdd343bab1c878732fac75981c4",
+          "allocation.txt": "3b0144128dd5a9dac8a7d36028967c18dbf0f56153d1ed15756c592048e521b1",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        },
+        "2": {
+          "allocation.log": "11a50c82e907db397bc4143765ccbcf535e52bdd343bab1c878732fac75981c4",
+          "allocation.txt": "8ff2290ec3bf8044a65360839475b173cc902f631f543680e45c46f889df5002",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "d443cdc29fbb7d2be83cfcc6262eccf57c6bca26375bea7eeb7b2270661caf70",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-094": {
+      "attempts": {
+        "1": {
+          "allocation.log": "6a9db6f1c4210d031b299121d9e32146c74ceb9abf684cf3b8d19ba70db88f44",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        },
+        "2": {
+          "allocation.log": "cf62ff6e0e5d82b6f751d087c8ac95cbaf8c6560573bcea98e4736b09a8045ea",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "04531b482f06c0525fdb086292e16c134ff47f53d283d72dcb2cd2d27a337e90",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-096": {
+      "attempts": {
+        "1": {
+          "allocation.log": "05bdea95642c24ea3ae0751e367e6eb71b67cc268b643b2e4c3184c0458dd874",
+          "allocation.txt": "4c01ce98346e575c7a1c28a28ace2a648401344258e16eef15b3fb6d77a93ed8",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        },
+        "2": {
+          "allocation.log": "05bdea95642c24ea3ae0751e367e6eb71b67cc268b643b2e4c3184c0458dd874",
+          "allocation.txt": "ff11ac3f02197887857992ed0f126067b4f571773bb0ed39cfac3957c699672d",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "d47c187c28d437c45548fb3019d0dfd6fd790db52d88a334731a2598c890e953",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-098": {
+      "attempts": {
+        "1": {
+          "allocation.log": "edac6a80b2e1483b72c2496f72786ef57d8edc8b95d9de80e7322a892753af3a",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "4e2a658228897df3e5c5bcc8804d4afd1ca69119b813365a3dfb64f1c93ce13d",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "cc53047c53d5612270f0f8cdbe2cfe48254f9d5ae1f07b0f7050aa708a6ba773",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-099": {
+      "attempts": {
+        "1": {
+          "allocation.log": "c158cd089f565c9c8d968af459624c66c7cf770c8104a84c7bc5d9eac204f322",
+          "allocation.txt": "6ddaaaac3db1fdc2a8f3c5934ecf6c53ab8b0bdc37672b104b5e3201cb5e0689",
+          "release-readback.txt": "800289c4caccadd47ca2ccd258498695ae9e72dec8c19ff40ebb50810cc58d01"
+        },
+        "2": {
+          "allocation.log": "c158cd089f565c9c8d968af459624c66c7cf770c8104a84c7bc5d9eac204f322",
+          "allocation.txt": "2dcce698d9adb5c642ff67e074288debc9549db3cbeef62df4a2619cc5e55b45",
+          "release-readback.txt": "800289c4caccadd47ca2ccd258498695ae9e72dec8c19ff40ebb50810cc58d01"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "5866a727984291cadb602479fac9819d3e2a6a34ce0e952e5749116c6d9fe311",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-100": {
+      "attempts": {
+        "1": {
+          "allocation.log": "25e0ce4cd46fa66e54ddb3bda4237598e6899c25140cf878f976e56acdbffe70",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "9d65a6fd67a190f8c7f6e5637e9bb7f8df3731ea492e4775f94a569912fb3172",
+          "allocation.txt": "09f1e351f103e3e64e1dd4a8792ffc378a0bca0e5af7a7d088821ff8656d5045",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "0d2f765dbaf3938b17fde3a2129946d7b7529052948e243a99f498236c8b6241",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-101": {
+      "attempts": {
+        "1": {
+          "allocation.log": "41b9d6770876d72024abbf78135d4d1d795e67eadf76b5fc171862c139cdbeef",
+          "allocation.txt": "5f0cee419bc708ecd3ce7db2e3d00074662e38a1363a7f3b854927f4481f2a93",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        },
+        "2": {
+          "allocation.log": "41b9d6770876d72024abbf78135d4d1d795e67eadf76b5fc171862c139cdbeef",
+          "allocation.txt": "0888f0778910b1a96b4c1d211987b4ca57f02645aebd430df82c7371f5eebd0c",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "3eafee2a69571fda0b1756a9f03aa7e6fffd42e0916529276b2ef137216a37f2",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-102": {
+      "attempts": {
+        "1": {
+          "allocation.log": "8fec2532f247f41417fa4a79faff9911d7576df5be5318fc41835f31ed5b471c",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        },
+        "2": {
+          "allocation.log": "ebd7535351f3b25deb292fb0e426f66c59f55d8106c923d524a526a3ea5a3be4",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "c45be7ed07ca33d3412343a24110f118b82609f18f94fb2425432cf2d5d3238d",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-103": {
+      "attempts": {
+        "1": {
+          "allocation.log": "b47aa1e5aead375116655442199a5a50e542cc4a0554e13db141c0b4978c15df",
+          "allocation.txt": "836ac447deb847c702e3e825cdc3d811ffe1152ca9a1779598f3fe5e1b1fdc37",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "ae8b40b6cd81b4d950e1ba82d2b579532ab46622065827eefd0c0d81edae3f55",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "17e9f9546d26f8538f6426e8ad5bbf744026943307e65c034b336262b00e0dcb",
+      "retained_receipts": {
+        "0": "4db32a06b4a9684380f83298056a1241aa8d412a073e712f4630a1782031c6fc",
+        "1": "3ed2f5a1c8b9a06ba6d934205ef0d7578c70730a9fc02e5821cb3d4f77fd4981",
+        "2": "7ca215b142183ed33446fdb9f9bf0a414282164f526043bf72f4fdf078d5178f",
+        "3": "0052dc0ea68714f64d4dde7e352fda36b52bcaff8a75087dd67e6206eb159a48",
+        "4": "2b292d98430f52116c09c6a259164b4a2661ea56dcccb1978b4293de51ab71d3",
+        "5": "9daa08aaa2d3248c9785e4b45b990d302f6bd2787c71bde96559bd9f88e6c9f5",
+        "6": "3ad2ee2f6c3a954c13672647b1e7797eedf6bf18970c35008be2408a6279f671",
+        "7": "67ab8290d09e177d44d1dd0c40d3200cc58ce47cb81df29c2cc8270828ecefe5"
+      }
+    },
+    "min_plus_hamming/class-105": {
+      "attempts": {
+        "1": {
+          "allocation.log": "e997b8552a951dbb155af890a383ac42564a1b8a184d93376e49a0f139556c54",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "70af61125de9dbc85efb3bd8352e083d19f96068b5498757cd35e4d45c9e2126",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "1b23728443deca8205c4731a66151c8b8b5e8991384abf7694b7158509041b5a",
+      "retained_receipts": {}
+    },
+    "min_plus_hamming/class-107": {
+      "attempts": {
+        "1": {
+          "allocation.log": "5a6577e2b4aa8a7da23e19e79f2b0bf2502f88f26cbe838b691fb0cd0e5170c6",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "bfcb241e0aac4853a37792c71c801eb0342f3945f60b008a8eed948486e3ef9f",
+          "allocation.txt": "664e4ca0a29fb6766a2ca64eeacf4adbc90abb563d3c50871e6e073989353510",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "c6bbdebfeab38e252f5065b210abef20b77387feedefc331b103ac1022096004",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-053": {
+      "attempts": {
+        "1": {
+          "allocation.log": "7765b2527b4d79906c51506587723669d892b86b24dec0a8a933832d988a1905",
+          "allocation.txt": "9095ad9f35786ed54944e085b9f9262335a47b2013e1fb3eab6363aa0aa2ece4",
+          "release-readback.txt": "bcabd3008a2922f734912aa90fe303a097c73bba15e6bdf3c67655d5cfa72673"
+        },
+        "2": {
+          "allocation.log": "7765b2527b4d79906c51506587723669d892b86b24dec0a8a933832d988a1905",
+          "allocation.txt": "841d553571b103e3f62c1c622b9d5ad286ebade31e17ee633f98ede84fadbc02",
+          "orphan-release-reconciliation-20261206.json": "d5afd73c1fbb52b233b9629659797a6df3b41ff75736499306a40b29d28a0e46",
+          "release-readback.txt": "5be2b36a4696ace7cb55b5db8c139fb6ff6592717ea4439e1c9cbfd2724f01d3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "0dfd1047ab179a31bd8b229225184d4513c40c5add11082da46ad73c64f59843",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-094": {
+      "attempts": {
+        "1": {
+          "allocation.log": "9ac69069a0d8543f12445bee1f83ffde0b8f3a8f5a2709a775bdc37d737ce836",
+          "allocation.txt": "33455be8fc891cf2aa613481b728bb943603da67d98a76c3702ce6844fd07e13",
+          "release-readback.txt": "5530985e180a3648538db8aef770b352e43f66861f707e10e383a3d426a9e866"
+        },
+        "2": {
+          "allocation.log": "9ac69069a0d8543f12445bee1f83ffde0b8f3a8f5a2709a775bdc37d737ce836",
+          "allocation.txt": "1cbbbcb075010bac9183e1eac9d93e52d7d29f7cbcbf4dd99ec11bb84b11972a",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        }
+      },
+      "missing_batches": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "f617debbad978abee89d3e757fe36998c11f1dcb439c22d0437001fda80ec7b8",
+      "retained_receipts": {
+        "0": "1d02a78e688aadd4d329fd27431c50edfd9be28e6c214447698ac0867a5f6db2",
+        "1": "2ef5df6812e45c4114eec277238c688528a2b6024339aa66cf00221524852ebb",
+        "2": "8cf9160887030da22be4d50d006a1b853daf6fd0bdd3ff309afc5089ee85bcaf",
+        "3": "f45ddf8d88d0949e9d4f4f96cf5e9d33e0ea86b3175b191cbb402db57d21d1ce",
+        "4": "c7f43bc23f9e56b5d1455f2abc69f1b437e42e581af0cf90bd69ff255d08367b",
+        "5": "510e9d610eea5d304b6e5974046b61084c94eba3871262063f0cec135ea72cba",
+        "6": "04c49158722e618e520ffde5cabd4beb63c3fd14cfc7dcaf7dfab10f2201f935",
+        "7": "70c3b44c876d795f6ba9f0bd42fa149b86572ad4cc6aff2bc8cc7c71da336440"
+      }
+    },
+    "soft_tropical_base_2/class-095": {
+      "attempts": {
+        "1": {
+          "allocation.log": "0b68453314c1e171ce7dc6ebf241eb274ef19d4c217a677de135dc9e0b4694d7",
+          "allocation.txt": "7a02caab79901e296e3619045315e0c4d5ec5b7dda99b69ad7790b0ed6583083",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "0b68453314c1e171ce7dc6ebf241eb274ef19d4c217a677de135dc9e0b4694d7",
+          "allocation.txt": "b16fea5b86fd32a1c4eca52566c5fc2b7d61e563fdfdf2cb6358874dce0d88a3",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "4b00cf80e3670040e71289da53c9a6201035689c93bcaed8eba0d13a6f1fc16a",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-096": {
+      "attempts": {
+        "1": {
+          "allocation.log": "3c7f45f74c29179af2b6bb5a99a74774f6108cdc99409a7722be0ee19d9ec1a6",
+          "allocation.txt": "cf899b68cdc2d28dd6f2bfbd29e54050be2cf8ce8c603346834546bf54ead670",
+          "release-readback.txt": "c0b9dbef25c6ec07c6169bc52b14210039a1d4c7ba1dcd567c6961f1677f42eb"
+        },
+        "2": {
+          "allocation.log": "3c7f45f74c29179af2b6bb5a99a74774f6108cdc99409a7722be0ee19d9ec1a6",
+          "allocation.txt": "78264f009a6f455e9802ae99fcaffa9197733b9701937ed88ac3492950f79b70",
+          "release-readback.txt": "7fb8c3183cd29a72e8a6c8a562bcc963926f76358cbd7fa63e419f810802b1b8"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "b37c6b08cbac5280859a7e63b3cd0102750eefff64520ef8d3b83b3d618e3e26",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-097": {
+      "attempts": {
+        "1": {
+          "allocation.log": "743d980a0b029fb36f22bc81b8320268db9b8f8efbad335691ade81a2770b0a2",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        },
+        "2": {
+          "allocation.log": "3d906bbe7868d71afeac3c526b840e92cf4830e237b1669d72347b298f75624a",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "66610e08d5c736c8bfe6768dfad172b73d842bbb32333cbb9e3916d6587e98b5",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-098": {
+      "attempts": {
+        "1": {
+          "allocation.log": "112c31b3c0d6838205fa43c3b6c0ae7df08a5a31aa375ae6053cda8025ccf00a",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        },
+        "2": {
+          "allocation.log": "71bc07f2a415fe163678f1ef5695ec0affa2aad8ed9ff3d230c239b53d40461c",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "8656cfb1f78c17de99da1debb05bf21538d4f998811fe0617405cefec6083fe7",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-099": {
+      "attempts": {
+        "1": {
+          "allocation.log": "77b46d5b0f95acbee32ec3b1d6f4dd8277f6943a23746591ee53f5bc765f0d22",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        },
+        "2": {
+          "allocation.log": "f6b8fbe066c0faccb9a194fc346def5d35ea1c547090d4f1e8978eb92de77ebe",
+          "allocation.txt": "084ec1ad58c9e1dc4f30e829d97bbfa9da13c9168820b82c214a66a7141da694",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "bb21f93819e53a33cc39649a895134b925d3b6f9adabe2dda6ab69ae41e66aca",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-100": {
+      "attempts": {
+        "1": {
+          "allocation.log": "a81f6322cb279b7c8d8c4a3f3610823f8bc3943ccb176bb69bc04a373fd1df2a",
+          "release-readback.txt": "f5d506c02e4c818994dd06866c513b08be35c22cb3e6e1f841a515b99253bef3"
+        },
+        "2": {
+          "allocation.log": "0001ae2787e82f5dc52a4bf64310dc244aae894cb066d519fac2090ac7fa2692",
+          "allocation.txt": "135ddc9300bc8f05cd7b82490e066f2b1385e9fa7e1b8bd57e139bb7611727e9",
+          "release-readback.txt": "df05cf8ad7aefb933f53efc8f22bf467d376b802ace1fe7f839650eff8d9a04e"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "b8ee80c5c70f9cc5299136ce180f2e1c4e36ae3838953f8d14d762cee5a4783d",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-101": {
+      "attempts": {
+        "1": {
+          "allocation.log": "6115f9a0fc3fd761f58edae87d1a932a57fe30cc274664716a58437274aee63e",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "340b5fb43a65ee231bfc400c0a17b6ee9ac57e0f6294c04dbef25fe351d0eeff",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "13b93f76572f510caa22cb3fa842ee7aaef736d53fac9ce81fde2a7141369d80",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-102": {
+      "attempts": {
+        "1": {
+          "allocation.log": "a6ee6825454f65ce168ce9845393edaf933e5a906e7b7b3689c1cc58571147b7",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "d8578cec4353d3a090d46abff8e32e9ed857334468a83903930bcdca3e172662",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "835bdb755a2f051a6a341e20c6b00498431d3506819f40e7cb6cf115ef6895af",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-103": {
+      "attempts": {
+        "1": {
+          "allocation.log": "598e527d5b63f13ae47be94c174f5f1ce8e8e2a28c03f2a6b1f4f7cb4b11b41d",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "9f0a10f1e8962291f53981ce18615d9ee632e7ecd2acee81c39a9bb3c6bfbed0",
+          "allocation.txt": "b0a936a27074d8e0424de5086526973a141f3e014f312f31dc8c076b13c256d6",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "231128fab4ddc7dc3cb08eab098b0987b09532680bd71875b4e092d53ff39a3e",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-104": {
+      "attempts": {
+        "1": {
+          "allocation.log": "915dc04c7c683bdc0fc906d834c82e22064e2eb2cc710ae11090abf6148847e2",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        },
+        "2": {
+          "allocation.log": "b22aedb1e56d42dbbd62ab8a738752e8732c78ab5484a9c93d057bf6538ea761",
+          "release-readback.txt": "19de0b7316ea8e20d4dce89a5e5bf4a2595217f426d61ab01b399e68a3565462"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "4c229ddbb741e7a1af42f473f687afe920a26a94a5b45b67c247bcce555586c9",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-105": {
+      "attempts": {
+        "1": {
+          "allocation.log": "4143772ffa9c82b9d9ca0638192754b606d35be02c6f98de5e4a6f201344918d",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        },
+        "2": {
+          "allocation.log": "ecac23fbf55168a3e7866640f693febed3f123a30f03ccf9b826fcb3bc890327",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "6348f0efdf40bb6cad5363519233aaf8351ee7dc52161313f03aa08c5430ed6f",
+      "retained_receipts": {}
+    },
+    "soft_tropical_base_2/class-106": {
+      "attempts": {
+        "1": {
+          "allocation.log": "7457512b7d02e26598db6e8185e1e56830b144564f7a36bedf0e441564f74370",
+          "allocation.txt": "7dff0f3a15652c3a8b3f9b8e5cc7860aff323017d1f70229dedb4355631694d6",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        },
+        "2": {
+          "allocation.log": "19cf9b0405d0603636d198411adb441fa31bd8e89c1bbbfe30265be4d4434802",
+          "release-readback.txt": "be9cb2cba110ac2224e92139f7c56afbac2ed1f2753f4d033a4c851b7457c29a"
+        }
+      },
+      "missing_batches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "quarantine_sha256": "268ff94edd9212e23193a0c3907641dcc6aed12f3b5e94363e5e75c2fdbec462",
+      "retained_receipts": {}
+    }
+  },
+  "provider_attempt_reset": false,
+  "quality_exposed": false,
+  "record_type": "QTR_C90_CHAD_RECOVERY/1"
+}

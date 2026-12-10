@@ -4,6 +4,49 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import qtr_c90_continuous as s
 import qtr_c90_live_dashboard as dash
 class ContinuousTests(unittest.TestCase):
+    def test_chad_recovery_partition(self):
+        import qtr_c90_colab_lane as lane
+        self.assertEqual(len(s.b.CHAD_RECOVERY),26)
+        self.assertEqual(sum(len(r["retained_receipts"]) for r in s.b.CHAD_RECOVERY.values()),16)
+        self.assertEqual(sum(len(r["missing_batches"]) for r in s.b.CHAD_RECOVERY.values()),556)
+        items=[]
+        for name,row in s.b.CHAD_RECOVERY.items():
+            a,cls=name.split("/");k=int(cls[6:])
+            self.assertTrue(s.b.local_eligible(a,k))
+            self.assertEqual(set(map(int,row["retained_receipts"]))|set(row["missing_batches"]),set(range(22)))
+            self.assertFalse(set(map(int,row["retained_receipts"]))&set(row["missing_batches"]))
+            for i in range(22):
+                self.assertEqual(s.b.class_provenance(a,k,i),"COLAB_PROVIDER_CUSTODY" if str(i) in row["retained_receipts"] else "CHAD_LOCAL_OS_ONLY")
+            items.append(dict(algebra=a,logical_class=k,work_unit_id=name))
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            index={"work_units":items}
+            for a in ("min_plus_hamming","soft_tropical_base_2"):
+                self.assertIsNone(lane.next_class(index,a,root))
+            self.assertEqual(len(s.priority(index,set(),set())),26)
+            self.assertEqual(len(s.priority(index,set(),{items[0]["work_unit_id"]})),25)
+        self.assertFalse(s.b.local_eligible("min_plus_hamming",200))
+        self.assertEqual(s.b.class_provenance("min_plus_hamming",200,0),"COLAB_PROVIDER_CUSTODY")
+    def test_recovery_history_drift(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);a="min_plus_hamming";k=90
+            q=root/"blocked.json";q.write_text("original")
+            attempts={}
+            for n in (1,2):
+                d=root/f"provider-attempt-{n}";d.mkdir()
+                p=d/"release-readback.txt";p.write_text("absent")
+                attempts[str(n)]={p.name:s.b.h(p)}
+            p=root/"batch-000.verified.json";p.write_text("retained")
+            row=dict(quarantine_sha256=s.b.h(q),attempts=attempts,retained_receipts={"0":s.b.h(p)},missing_batches=list(range(1,22)))
+            with patch.dict(s.b.CHAD_RECOVERY,{s.key(a,k):row}):
+                s.b.recovery_custody(root,a,k)
+                q.rename(root/"blocked-chad-recovery-20261210.json")
+                s.b.recovery_custody(root,a,k)
+                p.write_text("altered")
+                with self.assertRaisesRegex(ValueError,"retained provider receipt drift"):
+                    s.b.recovery_custody(root,a,k)
+
     def test_pair_memory_budget(self):
         self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,2),2)
         self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP-1,2),1)

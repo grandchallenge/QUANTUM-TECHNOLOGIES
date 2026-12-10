@@ -164,8 +164,43 @@ COLAB_LANES = {
        for a,label in (("soft_tropical_base_2","soft"),("min_plus_hamming","min"))
        for k in range(3,256)},
 }
-def class_provenance(a,k):
+CHAD_RECOVERY_PATH=pathlib.Path(__file__).resolve().parents[1]/"execution/external/QTR-C90-EXACT-DECODER-001/CHAD-RECOVERY-20261210.json"
+CHAD_RECOVERY_SHA="8e4dc487797c20e7925bd51bc24fcbb0502b35aa9637a4e57aa0f849ce8f209a"
+def recovery_roster():
+    assert h(CHAD_RECOVERY_PATH)==CHAD_RECOVERY_SHA,"CHAD recovery authority drift"
+    r=json.loads(CHAD_RECOVERY_PATH.read_text())
+    assert r["record_type"]=="QTR_C90_CHAD_RECOVERY/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False
+    return r["classes"]
+CHAD_RECOVERY=recovery_roster()
+def recovery_entry(a,k):
+    return CHAD_RECOVERY.get(f"{a}/class-{k:03d}")
+def local_eligible(a,k):
+    return (a,k) not in COLAB_LANES or recovery_entry(a,k) is not None
+def class_provenance(a,k,batch=None):
+    # Class-level default remains the historical provider partition; use
+    # explicit batch identity for transferred classes and protected receipts.
+    row=recovery_entry(a,k)
+    if row is not None and batch is not None:
+        assert type(batch) is int and 0<=batch<22
+        return "COLAB_PROVIDER_CUSTODY" if str(batch) in row["retained_receipts"] else "CHAD_LOCAL_OS_ONLY"
     return "COLAB_PROVIDER_CUSTODY" if (a,k) in COLAB_LANES else "CHAD_LOCAL_OS_ONLY"
+def recovery_custody(folder,a,k):
+    def check(ok,msg):
+        if not ok:raise ValueError(msg)
+    row=recovery_entry(a,k)
+    if row is None:return
+    original=folder/"blocked.json";archived=folder/"blocked-chad-recovery-20261210.json"
+    check(original.is_file()!=archived.is_file(),"missing or duplicate original quarantine")
+    check(h(original if original.is_file() else archived)==row["quarantine_sha256"],"quarantine identity")
+    check({p.name for p in folder.glob("provider-attempt-*")}=={"provider-attempt-1","provider-attempt-2"},"provider attempt history changed")
+    for n,files in row["attempts"].items():
+        for name,sha in files.items():
+            p=folder/f"provider-attempt-{n}"/name
+            check(p.is_file() and not p.is_symlink() and h(p)==sha,"provider history drift")
+    found={str(int(p.name[6:9])):h(p) for p in folder.glob("batch-*.verified.json")}
+    check(found==row["retained_receipts"],"retained provider receipt drift")
+    check(sorted(set(range(22))-set(map(int,found)))==row["missing_batches"],"recovery roster incomplete")
+
 def continuous_admissions(index, done):
     """Read only protected, explicitly admitted, hash-bound class receipts."""
     import re
@@ -191,7 +226,7 @@ def continuous_admissions(index, done):
         assert all(e[x] is False for x in ("quality_exposed","certification","independent_execution_attested","independent_scoring_performed","campaign_admission"))
         assert [b["batch"] for b in e["batch_evidence"]]==list(range(22))
         for i,b in enumerate(e["batch_evidence"]):
-            assert b["count"]==min(16,347-16*i) and b["provenance"]==class_provenance(a,k)
+            assert b["count"]==min(16,347-16*i) and b["provenance"]==class_provenance(a,k,i)
             assert all(re.fullmatch(r"[0-9a-f]{64}",b[x]) for x in ("rows_sha256","selectors_sha256","receipt_sha256"))
         assert re.fullmatch(r"[0-9a-f]{64}",e["rows_sha256"])
         assert re.fullmatch(r"[0-9a-f]{64}",e["semantic_receipt_sha256"])
