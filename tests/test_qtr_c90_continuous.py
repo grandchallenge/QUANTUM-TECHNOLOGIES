@@ -48,9 +48,9 @@ class ContinuousTests(unittest.TestCase):
                     s.b.recovery_custody(root,a,k)
 
     def test_pair_memory_budget(self):
-        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,2),2)
-        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP-1,2),1)
-        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,1),1)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,2,cpus=8),2)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP-1,2,cpus=8),1)
+        self.assertEqual(s.width(s.c.RESERVE+2*s.c.CAP,1,cpus=8),1)
     def test_four_worker_host_and_aggregate_budget(self):
         good=dict(free_bytes=9*2**30,cpu_percent=29)
         for n in range(1,5):
@@ -98,7 +98,7 @@ class ContinuousTests(unittest.TestCase):
                 if p==evaluator:return s.c.BINARY_SHA
                 if p==graph:return s.b.GRAPHS[a][1]
                 return hashlib.sha256(p.read_bytes()).hexdigest()
-            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)):
+            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
                 x.process_class(a,k,())
                 complete.assert_called_once()
             self.assertEqual(sorted(seen),list(range(22)))
