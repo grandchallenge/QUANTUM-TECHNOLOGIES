@@ -63,3 +63,23 @@ the Linux commands there, preferably in a Linux filesystem workspace. Check
 effective Linux memory (at least 11 GiB available) and free disk (6 GiB).
 Do not install WSL, change memory settings, provision resources or request
 administrator privileges without the host owner's approval. No GPU needed.
+
+## Private coordinator completion
+
+The protected qualification verifier is invoked by qualification_complete.py
+only after exact Release Trust intake merge and raw/receipt readback. The
+existing admission automation invokes this command after its wake phase,
+including an idle wake. It needs the existing CHAD key directory and protected
+reference; neither moves to GitHub Actions. It accepts only registered
+qualification issues, not scientific production assignments. A successful
+comparison authorizes only a metadata-only authenticated disposition and
+issue/Project #2 custody closeout. A persistent fsync journal and singleton
+lock prevent duplicate posting; an ambiguous POST is reconciled against the
+actual issue, never blindly resent. A failed comparison or conflicting
+identity does not authorize closure. Repeating a completed operation is a
+read-only terminal reconciliation. Dry run is the default; --apply is reserved
+to the existing authorized coordinator. No new credentials, scheduler, claim,
+or scoring authority. The existing historical control #1588 can be imported
+without reopening or reposting, after a fresh exact verification. A successful
+historical import and mocked interruption tests do not establish unattended
+first-time disposition of a new return.
