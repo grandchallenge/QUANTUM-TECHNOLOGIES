@@ -51,7 +51,7 @@ class Tests(unittest.TestCase):
                 self.assertTrue(kw["pass_fds"])
             returned={"id":11,"user":{"login":"agent"},"body":RESULT}
             rows=[CLAIM,event()]
-            with patch.object(w,"api",side_effect=[{"login":"agent"},returned]),patch.object(w,"preflight"),patch.object(w,"checkout",side_effect=checkout),patch.object(w,"discover",return_value=("a"*40,[JOB])),patch.object(w,"head",return_value="a"*40),patch.object(w,"issue",return_value=ISSUE),patch.object(w,"comments",side_effect=[[],rows,rows,rows]),patch.object(w,"post",side_effect=[CLAIM,returned]) as post,patch.object(w.sp,"run",side_effect=run),patch.object(w.sp,"check_output",side_effect=["a"*40,b""]),patch.object(w,"local_execution_present",return_value=False):
+            with patch.object(w,"api",side_effect=[{"login":"agent"},returned]),patch.object(w,"preflight"),patch.object(w,"checkout",side_effect=checkout),patch.object(w,"verify_chain"),patch.object(w,"discover",return_value=("a"*40,[JOB])),patch.object(w,"head",return_value="a"*40),patch.object(w,"issue",return_value=ISSUE),patch.object(w,"comments",side_effect=[[],rows,rows,rows]),patch.object(w,"post",side_effect=[CLAIM,returned]) as post,patch.object(w.sp,"run",side_effect=run),patch.object(w.sp,"check_output",side_effect=["a"*40,b""]),patch.object(w,"local_execution_present",return_value=False):
                 self.assertEqual(w.execute(JOB,root)["status"],"RETURNED_CANDIDATE")
                 self.assertEqual([c.args for c in post.call_args_list],[(1328,"/claim"),(1328,RESULT)])
                 self.assertEqual(json.loads((root/D/"state.json").read_text())["phase"],"RETURNED_CANDIDATE")
@@ -138,4 +138,37 @@ class Tests(unittest.TestCase):
                 self.assertEqual(w.recover_returns(root)["status"],"LEASE_ENDED");post.assert_not_called()
     def test_reject_ambiguous_same_actor_claim(self):
         with self.assertRaises(ValueError):w.observed_command([CLAIM,dict(CLAIM,id=10)],dict(worker="agent",claim_after=7),"/claim")
+
+
+class TrustTests(unittest.TestCase):
+    def test_exact_manifest_and_tamper(self):
+        manifest=json.loads((Path(w.__file__).parent/"qualification-trust.json").read_text())
+        self.assertEqual(manifest,w.TRUST)
+        d="QTR-C90-QUAL-SP-C002-B000-IA-001"
+        b={"issue":1497,"task_commit":"a"*40,"files":{"runner.py":w.sha(b"reviewed")}}
+        with tempfile.TemporaryDirectory() as td,patch.dict(w.TRUST["jobs"],{d:b}):
+            root=Path(td);p=root/"runner.py";p.write_bytes(b"reviewed")
+            job=dict(dispatch=d,issue=1497,task_commit="a"*40)
+            w.verify_chain(job,root)
+            p.write_bytes(b"tampered")
+            with self.assertRaises(ValueError):w.verify_chain(job,root)
+            with self.assertRaises(ValueError):w.verify_chain(dict(job,task_commit="b"*40),root)
+    def test_offline_trust_report(self):
+        with patch.object(w.sys,"argv",["worker","--trust-report"]),patch.object(w,"api") as api,patch.object(w,"discover") as discover:
+            with patch("builtins.print") as output:w.main()
+            api.assert_not_called();discover.assert_not_called()
+            self.assertEqual(json.loads(output.call_args.args[0]),w.TRUST)
+    def test_actor_required_before_mutation(self):
+        for args in (["worker","--once"],["worker","--once","--actor","other"]):
+            with patch.object(w.sys,"argv",args),patch.object(w,"api",return_value={"login":"fyremael"}),patch.object(w,"post") as post:
+                with self.assertRaises(ValueError):w.main()
+                post.assert_not_called()
+    def test_heartbeat_is_metadata_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            with (root/"lock").open("w") as lock,patch.object(w.sp,"run") as run,patch.object(w,"progress") as progress:
+                w.run_packet(root,root/"packet",root/"run",lock,time.time()+60)
+                self.assertEqual(run.call_args.kwargs["pass_fds"],(lock.fileno(),))
+                self.assertEqual(progress.call_args_list[0].args,("EXECUTING",))
+                self.assertEqual(progress.call_args_list[-1].args,("SEALED_CANDIDATE_READY",))
 if __name__=="__main__":unittest.main()
