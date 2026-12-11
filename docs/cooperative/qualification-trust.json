@@ -30,6 +30,21 @@
       "graph_sha256": "2efe52e17c6d66920b23738987818184657caf479c60c78712dff6db4a306bde",
       "issue": 1532,
       "task_commit": "b6af4bad3349b87c811cf7cfd48d2dbed8693fe8"
+    },
+    "QTR-C90-QUAL-SP-C002-B000-IA-003": {
+      "archive_sha256": "678b39b09023f0adb854a9b0cc28ce0b85c9379e149b0103cfe94a7e4ad0fece",
+      "binary_url": "https://raw.githubusercontent.com/grandchallenge/QUANTUM-TECHNOLOGIES/3a444b6b439cb33b8ec3c7af31390ae286f74eaa/docs/handoffs/QTR-C90-SWARM-001-input/eval-compact",
+      "files": {
+        "ci/gcl_worker_queue_contract.py": "bf3eb25398fb6b10eab8174e7922ae8e011caa209cfe544d43e62461f557f5b0",
+        "handoffs/QTR-C90-SWARM-001/QTR-C90-QUAL-SP-C002-B000-IA-003.md": "81c538183416e56349059026ad91c481037e459ed141b02e05b1ed9f5fcc0abd",
+        "handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-003.json": "6404eb71e3699c981369edec90852a765b0154bb1c9941af854c82a711f4258e",
+        "handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-003.selectors.txt": "fe7eab17416c8d8662e2b077d308a1382909eea8cddf3181c952803d112452a6",
+        "handoffs/QTR-C90-SWARM-001/packet/recipient.asc": "6dd881c2abaa8ede80f6e9a71b797159fc554eb8050aa23324b33040770fe757",
+        "handoffs/QTR-C90-SWARM-001/packet/run_shard.py": "dfea1f0fedfe1780c559350cbeabff550e1056c6b4003669578b06db0341129a"
+      },
+      "graph_sha256": "2efe52e17c6d66920b23738987818184657caf479c60c78712dff6db4a306bde",
+      "issue": 1588,
+      "task_commit": "d1211cc496cad6e6a97e08f35a88ed21f4b26d3f"
     }
   },
   "recipient_fingerprint": "F150CE96CDE0A23FDBECF8A0A708906431EFBE26",
