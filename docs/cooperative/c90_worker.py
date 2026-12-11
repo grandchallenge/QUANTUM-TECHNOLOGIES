@@ -15,6 +15,7 @@ import shutil
 import subprocess as sp
 import sys
 import time
+import threading
 import uuid
 
 REPO = "grandchallenge/MATHSOLVE"
@@ -23,9 +24,12 @@ DISPATCH = re.compile(r"QTR-C90-(?:QUAL-)?(SP|ST|MP)-C[0-9]{3}-B[0-9]{3}-IA-[0-9
 HEX = re.compile(r"[a-f0-9]{40}")
 BOT = "github-actions[bot]"
 RESULT = "GCL-CONTRIBUTION-RESULT/1"
-CONTROL_ISSUE = 1532
+CONTROL_ISSUES = {1532, 1588}
 CAP = 3 * 2**30
 RESERVE = 8 * 2**30
+
+# Exact qualification execution closure; future packets require reviewed rebind.
+TRUST = json.loads('{"evaluator_sha256":"e9c63b0d329e165cf96a1de37ee324f52ed35a95201dae347c4c6a4a3f35384c","jobs":{"QTR-C90-QUAL-SP-C002-B000-IA-001":{"archive_sha256":"678b39b09023f0adb854a9b0cc28ce0b85c9379e149b0103cfe94a7e4ad0fece","binary_url":"https://raw.githubusercontent.com/grandchallenge/QUANTUM-TECHNOLOGIES/3a444b6b439cb33b8ec3c7af31390ae286f74eaa/docs/handoffs/QTR-C90-SWARM-001-input/eval-compact","files":{"ci/gcl_worker_queue_contract.py":"bf3eb25398fb6b10eab8174e7922ae8e011caa209cfe544d43e62461f557f5b0","handoffs/QTR-C90-SWARM-001/QTR-C90-QUAL-SP-C002-B000-IA-001.md":"11fe626cfdde04b10618f7a966c490a7af5d0c678eadd00bf1e7d6eea328e672","handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-001.json":"dd36e145610d8c126c561c5c45bbc8a08a0fe90bd1fef4b3c5e3d48897c17c32","handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-001.selectors.txt":"fe7eab17416c8d8662e2b077d308a1382909eea8cddf3181c952803d112452a6","handoffs/QTR-C90-SWARM-001/packet/recipient.asc":"6dd881c2abaa8ede80f6e9a71b797159fc554eb8050aa23324b33040770fe757","handoffs/QTR-C90-SWARM-001/packet/run_shard.py":"dfea1f0fedfe1780c559350cbeabff550e1056c6b4003669578b06db0341129a"},"graph_sha256":"2efe52e17c6d66920b23738987818184657caf479c60c78712dff6db4a306bde","issue":1497,"task_commit":"b6af4bad3349b87c811cf7cfd48d2dbed8693fe8"},"QTR-C90-QUAL-SP-C002-B000-IA-002":{"archive_sha256":"678b39b09023f0adb854a9b0cc28ce0b85c9379e149b0103cfe94a7e4ad0fece","binary_url":"https://raw.githubusercontent.com/grandchallenge/QUANTUM-TECHNOLOGIES/3a444b6b439cb33b8ec3c7af31390ae286f74eaa/docs/handoffs/QTR-C90-SWARM-001-input/eval-compact","files":{"ci/gcl_worker_queue_contract.py":"bf3eb25398fb6b10eab8174e7922ae8e011caa209cfe544d43e62461f557f5b0","handoffs/QTR-C90-SWARM-001/QTR-C90-QUAL-SP-C002-B000-IA-002.md":"740436d3137a57647ab2a2f947d9ab53cda484a2f543eeaaacefe4c5037a9583","handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-002.json":"fae9bb1d19cf0b39d71041f321d2674c2542b44b6f443ab82bc66f39820f1feb","handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-002.selectors.txt":"fe7eab17416c8d8662e2b077d308a1382909eea8cddf3181c952803d112452a6","handoffs/QTR-C90-SWARM-001/packet/recipient.asc":"6dd881c2abaa8ede80f6e9a71b797159fc554eb8050aa23324b33040770fe757","handoffs/QTR-C90-SWARM-001/packet/run_shard.py":"dfea1f0fedfe1780c559350cbeabff550e1056c6b4003669578b06db0341129a"},"graph_sha256":"2efe52e17c6d66920b23738987818184657caf479c60c78712dff6db4a306bde","issue":1532,"task_commit":"b6af4bad3349b87c811cf7cfd48d2dbed8693fe8"},"QTR-C90-QUAL-SP-C002-B000-IA-003":{"archive_sha256":"678b39b09023f0adb854a9b0cc28ce0b85c9379e149b0103cfe94a7e4ad0fece","binary_url":"https://raw.githubusercontent.com/grandchallenge/QUANTUM-TECHNOLOGIES/3a444b6b439cb33b8ec3c7af31390ae286f74eaa/docs/handoffs/QTR-C90-SWARM-001-input/eval-compact","files":{"ci/gcl_worker_queue_contract.py":"bf3eb25398fb6b10eab8174e7922ae8e011caa209cfe544d43e62461f557f5b0","handoffs/QTR-C90-SWARM-001/QTR-C90-QUAL-SP-C002-B000-IA-003.md":"81c538183416e56349059026ad91c481037e459ed141b02e05b1ed9f5fcc0abd","handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-003.json":"6404eb71e3699c981369edec90852a765b0154bb1c9941af854c82a711f4258e","handoffs/QTR-C90-SWARM-001/packet/QTR-C90-QUAL-SP-C002-B000-IA-003.selectors.txt":"fe7eab17416c8d8662e2b077d308a1382909eea8cddf3181c952803d112452a6","handoffs/QTR-C90-SWARM-001/packet/recipient.asc":"6dd881c2abaa8ede80f6e9a71b797159fc554eb8050aa23324b33040770fe757","handoffs/QTR-C90-SWARM-001/packet/run_shard.py":"dfea1f0fedfe1780c559350cbeabff550e1056c6b4003669578b06db0341129a"},"graph_sha256":"2efe52e17c6d66920b23738987818184657caf479c60c78712dff6db4a306bde","issue":1588,"task_commit":"d1211cc496cad6e6a97e08f35a88ed21f4b26d3f"}},"recipient_fingerprint":"F150CE96CDE0A23FDBECF8A0A708906431EFBE26","repository":"grandchallenge/MATHSOLVE","schema":"GCL-C90-QUALIFICATION-TRUST/1","tools":{"scripts/qtr_c90_compact_batch.py":"18c5ee050a635876c426400e08109e26c3e32f6f9ae2f913b8a8c4806f1ac6f6","scripts/qtr_c90_external_execution.py":"3ab3e8a6fddeddc2ec2349e9ee9cb63d8381ed170c0e928d5467ca0b66530ab1","scripts/qtr_c90_selector_batches.py":"b020472edeb9f828d7c0a4a49c7e8c01cfca2cc19c32b024f0ddf1040d24361c"},"tools_commit":"cd35fd801dc6573a03f53e46f5b1ba02ea430f47","tools_repository":"grandchallenge/QUANTUM-TECHNOLOGIES"}')
 
 def check(ok, reason):
     if not ok:
@@ -80,7 +84,7 @@ def discover(control=False):
     for j in jobs:
         d = j["dispatch_id"]
         n = j["issue_number"]
-        if (n == CONTROL_ISSUE) != control:continue
+        if (n in CONTROL_ISSUES) != control:continue
         if not DISPATCH.fullmatch(d) or n not in live or str(n) in hold or not j.get("self_claimable"):
             continue
         matching = [b for b in binds if b["dispatch_id"] == d and b["github_issue_number"] == n]
@@ -95,6 +99,8 @@ def discover(control=False):
         check(dispatch["dispatch_id"] == d and dispatch["lease_state"] == "ACTIVE"
               and dispatch["task_commit"] == b["task_commit"]
               and dispatch["github_issue_number"] == n, "inactive or mismatched dispatch")
+        bound=TRUST["jobs"].get(d)
+        check(bound is not None and bound["issue"]==n and bound["task_commit"]==b["task_commit"],"unreviewed qualification execution chain")
         result.append(dict(issue=n, dispatch=d, task_commit=b["task_commit"], task_path=b["task_path"],
                            issue_body_sha256=b["issue_body_sha256"], task_sha256=b["task_sha256"]))
     check(head() == h, "queue moved during discovery")
@@ -144,6 +150,37 @@ def has_result(rows):
 def post(n, body):
     # No automatic POST retry: an ambiguous acknowledgement must reconcile first.
     return api(f"repos/{REPO}/issues/{n}/comments", "-X", "POST", "-f", "body="+body)
+
+def progress(stage, **fields):
+    print(json.dumps({"event":"GCL_WORKER_PROGRESS/1","stage":stage,**fields},
+                     sort_keys=True),file=sys.stderr,flush=True)
+
+def verify_chain(job, task):
+    bound=TRUST["jobs"].get(job["dispatch"])
+    check(bound is not None and bound["issue"]==job["issue"]
+          and bound["task_commit"]==job["task_commit"],"unreviewed execution chain")
+    for name,digest in bound["files"].items():
+        p=task/name
+        check(p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(task.resolve())
+              and sha(p.read_bytes())==digest,"execution chain digest mismatch: "+name)
+    progress("EXECUTION_CHAIN_VERIFIED",issue=job["issue"],files=len(bound["files"]))
+
+def run_packet(task,packet,run,lock,expires):
+    # Heartbeats expose elapsed time and remaining lease only, never rows.
+    stop=threading.Event()
+    start=time.monotonic()
+    def beat():
+        while not stop.wait(30):
+            progress("EXECUTING",elapsed_seconds=int(time.monotonic()-start),
+                     lease_remaining_seconds=max(0,int(expires-time.time())))
+    progress("EXECUTING",elapsed_seconds=0,lease_remaining_seconds=max(0,int(expires-time.time())))
+    thread=threading.Thread(target=beat,daemon=True);thread.start()
+    try:
+        sp.run([sys.executable,str(task/ROOT/"packet"/"run_shard.py"),str(packet),str(run)],
+               cwd=task,check=True,timeout=3900,pass_fds=(lock.fileno(),),stdout=sys.stderr)
+        progress("SEALED_CANDIDATE_READY")
+    finally:
+        stop.set();thread.join()
 
 def preflight(w):
     check(sys.platform == "linux" and os.uname().machine == "x86_64", "requires Linux x86_64")
@@ -207,6 +244,7 @@ def checkout(job, workspace):
           and j["campaign_admission"] is False and j["input_evidence_only"] is True
           and j["count"] in (11,16), "packet binding drift")
     check((task/ROOT/"packet"/"run_shard.py").is_file(), "runner missing")
+    verify_chain(job,task)
     preflight_archive(j)
     return task, packet
 
@@ -308,6 +346,7 @@ def submit_result(w,state,rows):
           and len(result.encode())<60000,"sealed result contract")
     check(not has_result(rows) and current_lease(rows,job,actor,state["claim_comment_id"])==state["reservation_comment_id"],"return custody changed")
     state.update(phase="RETURN_POSTING",result_sha256=sha(result.encode()));save_state(w,state)
+    progress("RETURN_POSTING",issue=n)
     returned=post(n,result)
     check(returned["user"]["login"]==actor and sha(returned["body"].encode())==state["result_sha256"],"return readback mismatch")
     observed=api(f"repos/{REPO}/issues/comments/{returned['id']}")
@@ -353,6 +392,7 @@ def resume(w,state,actor,lock):
     check(current_lease(rows,job,actor,cid)==lease,"lease correlation")
     check(state.get("reservation_comment_id",lease)==lease,"journal lease drift")
     state.update(phase="LEASED",reservation_comment_id=lease);save_state(w,state)
+    progress("LEASED",issue=n,lease_remaining_seconds=max(0,int(expiry(f["expires_at"])-time.time())))
     if (run/"RESULT.md").is_file():return submit_result(w,state,rows)
     if not run.exists() and expiry(f["expires_at"])>time.time()+1020:
         task=attempt_dir(w,state)/"task"
@@ -362,7 +402,8 @@ def resume(w,state,actor,lock):
             check(sp.check_output(["git","-C",str(task),"rev-parse","HEAD"],text=True).strip()==job["task_commit"],"resume checkout drift")
             check(not sp.check_output(["git","-C",str(task),"status","--porcelain","--untracked-files=no"]).strip(),"resume checkout dirty")
             check(sha((task/job["task_path"]).read_bytes())==job["task_sha256"],"resume task drift")
-            sp.run([sys.executable,str(task/ROOT/"packet"/"run_shard.py"),str(packet),str(run)],cwd=task,check=True,timeout=3900,pass_fds=(lock.fileno(),))
+            verify_chain(job,task)
+            run_packet(task,packet,run,lock,expiry(f["expires_at"]))
             return submit_result(w,state,comments(n))
         except (OSError,sp.SubprocessError,ValueError):
             if state["phase"]=="RETURN_POSTING":raise
@@ -377,7 +418,7 @@ def resume(w,state,actor,lock):
 
 def execute(job,root):
     actor=api("user")["login"]
-    if job["issue"]==CONTROL_ISSUE:check(actor=="fyremael","controlled replay requires authorized GCL operator")
+    if job["issue"] in CONTROL_ISSUES:check(actor=="fyremael","controlled replay requires authorized GCL operator")
     w=root/job["dispatch"];w.mkdir(mode=0o700,exist_ok=True)
     with (w/"worker.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -391,12 +432,14 @@ def execute(job,root):
         state=dict(job=job,worker=actor,phase="PREPARING",attempt="attempt-"+uuid.uuid4().hex)
         save_state(w,state)
         a=attempt_dir(w,state);a.mkdir(mode=0o700)
+        progress("PREPARING",issue=job["issue"])
         preflight(a);checkout(job,a);preflight(a)
-        h,eligible=discover(control=job["issue"]==CONTROL_ISSUE);check(job in eligible,"assignment no longer eligible")
+        h,eligible=discover(control=job["issue"] in CONTROL_ISSUES);check(job in eligible,"assignment no longer eligible")
         n=job["issue"];rows=comments(n);check(not has_result(rows),"prior result requires reconciliation")
         item=issue(n);check(active_labels(item) and sha(item["body"].encode())==job["issue_body_sha256"],"issue state drift")
         check(head()==h,"queue moved before claim")
         state.update(phase="CLAIM_POSTING",claim_after=max([r["id"] for r in rows],default=0));save_state(w,state)
+        progress("CLAIM_POSTING",issue=n,actor=actor)
         req=post(n,"/claim");check(req["user"]["login"]==actor,"claim actor drift")
         state.update(phase="CLAIM_POSTED",claim_comment_id=req["id"]);save_state(w,state)
         until=time.monotonic()+300
@@ -409,9 +452,15 @@ def execute(job,root):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--once",action="store_true",help="opt in to one bounded job on your own host")
+    p.add_argument("--actor",help="explicit authorized GitHub login for --once")
+    p.add_argument("--trust-report",action="store_true",help="offline exact execution closure; no credential or network use")
     p.add_argument("--controlled",action="store_true",help="GCL operator only: separate non-scoring reliability control")
     p.add_argument("--workspace",type=Path,default=Path.home()/".cache/gcl-c90-worker")
     args=p.parse_args()
+    if args.trust_report:
+        print(json.dumps(TRUST,sort_keys=True,indent=2));return
+    if args.once:
+        check(args.actor and api("user")["login"]==args.actor,"explicit authorized --actor must match active GitHub identity")
     root=args.workspace.expanduser().resolve()
     if args.once:
         root.mkdir(mode=0o700,parents=True,exist_ok=True)
