@@ -44,6 +44,14 @@ No C90 result or priority claim is admitted until the authoritative external cam
 5. complete external C90 execution independently; do not block Paper A on C90;
 6. refresh literature immediately before any submission.
 
+## Reader-side bounded replay
+
+From a checkout of the reviewed Paper A source, run:
+
+    python -m unittest discover -s publication/tests -v
+
+The standard-library suite checks the theorem hypotheses on finite witnesses, C72 coordinate redundancy and common-policy graph reconstruction, and the exact evidence-map identities and numerical fields for the distinct C18, C72 selector-validation, C72 interface and C72 graph reports. It rejects changed report bytes and preserves the non-exhaustive selector and no-comparator-implementation boundaries. This is a small reader-side replay, not a rerun of the large decoder campaigns, a native comparator benchmark, independent scholarly acceptance or a submission-ready archive. C90 is excluded.
+
 ## Scientific-state boundary
 
 This publication branch is documentary/analytical only.
