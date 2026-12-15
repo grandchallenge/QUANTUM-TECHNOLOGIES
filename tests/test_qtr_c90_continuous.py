@@ -78,7 +78,7 @@ class ContinuousTests(unittest.TestCase):
         from threading import Barrier, Lock, RLock, local
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td);x=s.Supervisor.__new__(s.Supervisor)
-            x.d=x.w=x.root=root;x.workers=n;x.mutex=RLock();x.lane=local();x.lanes={}
+            x.d=x.w=x.root=root;x.workers=n;x.mutex=RLock();x.lane=local();x.lanes={};x.head="a"*40;x.lifecycle=s.Fence(root,"evaluator")
             x.status={k:0 for k in ("durable_local_rows","durable_runtime_seconds","verified_new_rows","runtime_seconds")}
             a="sum_product_bsc_p_0_1";k=11;folder=root/a/"class-011"
             folder.mkdir(parents=True)
@@ -98,7 +98,7 @@ class ContinuousTests(unittest.TestCase):
                 if p==evaluator:return s.c.BINARY_SHA
                 if p==graph:return s.b.GRAPHS[a][1]
                 return hashlib.sha256(p.read_bytes()).hexdigest()
-            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
+            with patch.object(x,"emit"),patch.object(x,"checkpoint"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
                 x.process_class(a,k,())
                 complete.assert_called_once()
             self.assertEqual(sorted(seen),list(range(22)))

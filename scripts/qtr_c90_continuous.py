@@ -7,6 +7,7 @@ from functools import wraps
 from threading import RLock, local as thread_local
 from datetime import datetime,timezone
 import qtr_c90_local_candidate as local
+from qtr_c90_lifecycle import Fence, DrainRequested, LifecycleBlocked
 c=local.compact;b=c.batches;P=pathlib.Path
 AUTH="grandchallenge/QUANTUM-TECHNOLOGIES#114 comment 7264237221"
 PARTIAL={
@@ -110,6 +111,7 @@ class Supervisor:
     def __init__(self,d,w,solve,workers=2):
         self.d=d;self.w=w;self.solve=solve;self.source=d/"frozen";self.root=w/"continuous"
         self.root.mkdir(mode=0o700,exist_ok=True)
+        self.lifecycle=Fence(self.root,"evaluator")
         self.head=c.githead(c.ROOT);self.index=None;self.remote=None;self.anchor=None
         self.runid=uuid.uuid4().hex
         check(workers in (1,2,3,4),"worker count")
@@ -215,6 +217,9 @@ class Supervisor:
         return sh
     def resource_wait(self):
         while True:
+            # Only the coordinator fences new groups. Already accepted workers
+            # finish using the original bounded resource/attempt guards.
+            if getattr(self.lane,"batch",None) is None:self.lifecycle.check_open()
             try:
                 local.disk_guard(self.w)
                 check(c.available()>=c.CAP+c.RESERVE,"insufficient available RAM")
@@ -222,6 +227,10 @@ class Supervisor:
                 return
             except ValueError as e:
                 self.emit("RESOURCE_WAIT",workers=0,reason=str(e));time.sleep(60)
+    def checkpoint(self):
+        # Flush artifacts and directory entries on the dedicated workspace
+        # before clearing the acceptance token. Never promote partial rows.
+        sp.run(["sync","-f",str(self.root)],check=True,timeout=90)
     def plan(self,a,k,folder):
         import tempfile
         with tempfile.TemporaryDirectory(dir=self.root) as td:
@@ -435,11 +444,15 @@ class Supervisor:
         lock=os.open(self.root/"completion.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         try:
             while True:
+                self.lifecycle.check_open()
                 fcntl.flock(lock,fcntl.LOCK_EX)
                 try:
                     self.refresh();self.inventory()
                     if self.status["awaiting_admission"]<BACKLOG:
-                        return self._complete(a,k,folder,m,sh)
+                        with self.lifecycle.accepted(f"{self.head}:{key(a,k)}:class-completion"):
+                            result=self._complete(a,k,folder,m,sh)
+                            self.checkpoint()
+                        return result
                 finally:fcntl.flock(lock,fcntl.LOCK_UN)
                 if b.local_eligible(a,k):self.emit("ADMISSION_BACKPRESSURE",workers=0,reason="bounded admission buffer full")
                 time.sleep(30)
@@ -540,19 +553,22 @@ class Supervisor:
                 if n==0:
                     self.emit("RESOURCE_WAIT",workers=0,reason="aggregate memory or physical host headroom")
                     time.sleep(60);continue
-                with self.mutex:self.lanes.clear()
-                futures=[pool.submit(batch,j,m["entries"][j]) for j in range(i,i+n)]
-                for future in futures:
-                    rows,seconds,first,new=future.result()
-                    count+=rows
-                    with self.mutex:
-                        if first:
-                            self.status["durable_local_rows"]+=rows
-                            self.status["durable_runtime_seconds"]+=seconds
-                        if new:
-                            self.status["verified_new_rows"]+=rows
-                            self.status["runtime_seconds"]+=seconds
-                self.emit("BATCH_VERIFIED",class_verified=count,batch=i+n-1,batch_provisional=0,workers=0,reason=None)
+                scope=f"{self.head}:{key(a,k)}:batches-{i:03d}-{i+n-1:03d}"
+                with self.lifecycle.accepted(scope):
+                    with self.mutex:self.lanes.clear()
+                    futures=[pool.submit(batch,j,m["entries"][j]) for j in range(i,i+n)]
+                    for future in futures:
+                        rows,seconds,first,new=future.result()
+                        count+=rows
+                        with self.mutex:
+                            if first:
+                                self.status["durable_local_rows"]+=rows
+                                self.status["durable_runtime_seconds"]+=seconds
+                            if new:
+                                self.status["verified_new_rows"]+=rows
+                                self.status["runtime_seconds"]+=seconds
+                    self.emit("BATCH_VERIFIED",class_verified=count,batch=i+n-1,batch_provisional=0,workers=0,reason=None)
+                    self.checkpoint()
                 i+=n
         self.complete(a,k,folder,m,self.census(a,k))
     def inventory(self):
@@ -585,6 +601,7 @@ class Supervisor:
             from qtr_c90_live_dashboard import serve
             server=serve(self.root/"status.json");stack.callback(server.server_close);stack.callback(server.shutdown)
             while True:
+                self.lifecycle.check_open()
                 try:
                     self.refresh();complete,blocked=self.inventory()
                     if self.index["remaining"]==0:
@@ -621,6 +638,13 @@ def main():
         s.refresh();s.verify_complete(alg,k)
     else:
         try:s.loop()
+        except DrainRequested:
+            # The ExitStack has released controller locks and dashboard.
+            # This is not a WLC quiescence receipt; external census is required.
+            s.emit("DRAINED",workers=0,reason="no new batch group accepted; verify custody and locks")
+        except LifecycleBlocked:
+            s.emit("DRAIN_BLOCKED",workers=0,reason="unreconciled lifecycle acceptance; verify evidence")
+            raise
         except BaseException:
             # Preserve a stale/failed dashboard status, never claim a running worker.
             try:s.emit("STOPPED",workers=0,reason="supervisor stopped; inspect private logs")
