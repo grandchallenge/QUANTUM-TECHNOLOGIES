@@ -112,6 +112,43 @@ class ContinuousTests(unittest.TestCase):
                     complete.assert_called_once()
             self.assertEqual(sorted(seen),list(range(n if drain else 22)))
             self.assertEqual(x.status["verified_new_rows"],16*n if drain else 347)
+    def test_resume_reverifies_checkpoint_before_reopening(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            x=s.Supervisor.__new__(s.Supervisor)
+            x.root=pathlib.Path(td);x.source=x.root/"frozen"
+            x.head="a"*40;x.remote="b"*40
+            x.lifecycle=s.Fence(x.root,"evaluator")
+            alg="sum_product_bsc_p_0_1";folder=x.root/alg/"class-211"
+            folder.mkdir(parents=True)
+            manifest={"entries":[{"batch":i} for i in range(22)]}
+            (folder/"manifest.json").write_text(json.dumps(manifest))
+            token=x.lifecycle.begin(f"{x.head}:{alg}/class-211:batches-020-021")
+            x.lifecycle.drain(1)
+            with patch.object(s.sp,"check_output",return_value="No active sessions found on server"),patch.object(x,"refresh"),patch.object(x,"inventory"),patch.object(s.c,"frozen_inputs"),patch.object(s.b,"recovery_custody"),patch.object(x,"verified_batch") as verify,patch.object(x,"census"),patch.object(x,"checkpoint") as flush,patch.object(s.local,"live",return_value=x.remote):
+                verify.side_effect=ValueError("checkpoint missing")
+                with self.assertRaises(ValueError):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertTrue(x.lifecycle.status()["closed"])
+                self.assertEqual(x.lifecycle.status()["active"]["token"],token)
+                verify.reset_mock();verify.side_effect=None
+                x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertEqual([call.args[3] for call in verify.call_args_list],[20,21])
+                flush.assert_called_once()
+                self.assertFalse(x.lifecycle.status()["closed"])
+                self.assertEqual(x.lifecycle.status()["last"]["token"],token)
+    def test_resume_refuses_provider_and_stale_source(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            x=s.Supervisor.__new__(s.Supervisor);x.root=pathlib.Path(td);x.head="a"*40
+            x.lifecycle=s.Fence(x.root,"evaluator")
+            x.lifecycle.begin("b"*40+":sum_product_bsc_p_0_1/class-211:batches-020-021")
+            x.lifecycle.drain(1)
+            with patch.object(s.sp,"check_output",return_value="QTR session active"):
+                with self.assertRaises(s.LifecycleBlocked):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+            with patch.object(s.sp,"check_output",return_value="No active sessions found on server"),patch.object(x,"refresh"),patch.object(x,"inventory"):
+                x.remote="c"*40
+                with self.assertRaises(s.LifecycleBlocked):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+            self.assertTrue(x.lifecycle.status()["closed"])
     def test_priority_and_exclusion(self):
         x={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=s.key(a,k))
               for a in s.PREFIX for k in range(1,4)]}

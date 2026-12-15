@@ -111,6 +111,28 @@ class AdmissionLivenessTest(unittest.TestCase):
                 with self.assertRaises(m.LifecycleBlocked):x.cycle()
                 publish.assert_called_once()
                 self.assertIsNotNone(x.lifecycle.status()["active"])
+    def test_resume_requires_exact_committed_effect(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=m.Controller.__new__(m.Controller);x.root=P(td)
+            x.state=x.root;x.lifecycle=m.Fence(x.root,"admission")
+            x.active=x.root/"active.json";x.intent=x.root/"intent.json"
+            folder=x.root/m.ALG/"class-006";folder.mkdir(parents=True)
+            f=folder/"completion.json";f.write_text("candidate")
+            base="a"*40;head="b"*40;sha=m.sha(f)
+            scope={"base":base,"selection":[{"algebra":m.ALG,"logical_class":6,"sha256":sha}]}
+            token=x.lifecycle.begin(json.dumps(scope,sort_keys=True))
+            x.lifecycle.drain(1);x.intent.write_text(json.dumps(scope))
+            index={"entries":[{"algebra":m.ALG,"logical_class":6,"file":"receipt.json"}]}
+            with patch.object(x,"live",return_value=head),patch.object(m,"load_index",return_value=index),patch.object(m,"git"),patch.object(m,"run") as run,patch.object(m,"open_admissions",return_value=[]):
+                run.return_value=json.dumps({"completion_candidate_sha256":"bad"}).encode()
+                with self.assertRaises(ValueError):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertEqual(x.lifecycle.status()["active"]["token"],token)
+                self.assertTrue(x.intent.exists())
+                run.return_value=json.dumps({"completion_candidate_sha256":sha}).encode()
+                x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertFalse(x.lifecycle.status()["closed"])
+                self.assertFalse(x.intent.exists())
+                self.assertEqual(x.lifecycle.status()["last"]["token"],token)
     def test_recovery_scope_admits_only_exact_residual_batches(self):
         scope=m.read(m.ROOT/'execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json')
         sha='0bd0858c43371c655566e152ffcbee919f9b7b7a35824dd3717e981e1188bf8f'
