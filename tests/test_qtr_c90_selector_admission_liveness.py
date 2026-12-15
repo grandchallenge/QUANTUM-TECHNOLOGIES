@@ -49,7 +49,8 @@ class AdmissionLivenessTest(unittest.TestCase):
             f=P(d)/"completion.json";f.write_text(json.dumps({"batch_evidence":[{"batch":0}]}))
             with self.assertRaisesRegex(ValueError,"batch roster"):m.audit_coverage(f)
     def test_competing_admission_not_duplicated(self):
-        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(".")
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(tmp.name);x.lifecycle=m.Fence(x.root,"admission")
         x.active=P("/nonexistent");x.intent=P("/nonexistent")
         with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=[(1,m.ALG,6,P("receipt"))]),patch.object(m,"open_admissions",return_value=[dict(number=3,headRefName="manual")]),patch.object(x,"emit") as event,patch.object(x,"publish") as publish:
             x.cycle();publish.assert_not_called()
@@ -65,12 +66,73 @@ class AdmissionLivenessTest(unittest.TestCase):
         self.assertNotEqual(m.HYBRID_PIN,m.REBIND_PIN)
 
     def test_bounded_admission_batch_selects_eight_oldest(self):
-        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(".")
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(tmp.name);x.lifecycle=m.Fence(x.root,"admission")
         x.active=P("/nonexistent");x.intent=P("/nonexistent")
-        items=[(i,m.ALG,i,P(str(i))) for i in range(10)]
+        items=[(i,m.ALG,i,x.root/str(i)) for i in range(10)]
+        for _,_,_,f in items:f.write_text("candidate")
         with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=items),patch.object(m,"open_admissions",return_value=[]),patch.object(x,"publish") as publish:
             x.cycle();publish.assert_called_once_with("head",{"entries":[]},items[:8])
 
+    def test_drain_blocks_new_publication_and_preserves_pending_work(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(td)
+            x.lifecycle=m.Fence(x.root,"admission")
+            x.active=x.root/"active.json";x.intent=x.root/"intent.json"
+            candidate=x.root/"candidate";candidate.write_text("candidate")
+            x.lifecycle.drain(1)
+            with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=[(1,m.ALG,6,candidate)]),patch.object(m,"open_admissions",return_value=[]),patch.object(x,"publish") as publish:
+                with self.assertRaises(m.DrainRequested):x.cycle()
+                publish.assert_not_called()
+                self.assertEqual(candidate.read_text(),"candidate")
+                x.intent.write_text(json.dumps({"base":"head","selection":[{"algebra":m.ALG,"logical_class":6,"sha256":m.sha(candidate)}]}))
+                with self.assertRaises(m.LifecycleBlocked):x.cycle()
+                publish.assert_not_called()
+    def test_drain_race_at_publication_acceptance(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(td)
+            x.lifecycle=m.Fence(x.root,"admission")
+            x.active=x.root/"active.json";x.intent=x.root/"intent.json"
+            candidate=x.root/"candidate";candidate.write_text("candidate")
+            def race():
+                x.lifecycle.drain(1)
+                return []
+            with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=[(1,m.ALG,6,candidate)]),patch.object(m,"open_admissions",side_effect=race),patch.object(x,"publish") as publish:
+                with self.assertRaises(m.DrainRequested):x.cycle()
+                publish.assert_not_called()
+    def test_uncertain_publication_preserves_acceptance_and_refuses_replay(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(td)
+            x.lifecycle=m.Fence(x.root,"admission")
+            x.active=x.root/"active.json";x.intent=x.root/"intent.json"
+            candidate=x.root/"candidate";candidate.write_text("candidate")
+            with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=[(1,m.ALG,6,candidate)]),patch.object(m,"open_admissions",return_value=[]),patch.object(x,"publish",side_effect=OSError("unknown external effect")) as publish:
+                with self.assertRaises(OSError):x.cycle()
+                with self.assertRaises(m.LifecycleBlocked):x.cycle()
+                publish.assert_called_once()
+                self.assertIsNotNone(x.lifecycle.status()["active"])
+    def test_resume_requires_exact_committed_effect(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=m.Controller.__new__(m.Controller);x.root=P(td)
+            x.state=x.root;x.lifecycle=m.Fence(x.root,"admission")
+            x.active=x.root/"active.json";x.intent=x.root/"intent.json"
+            folder=x.root/m.ALG/"class-006";folder.mkdir(parents=True)
+            f=folder/"completion.json";f.write_text("candidate")
+            base="a"*40;head="b"*40;sha=m.sha(f)
+            scope={"base":base,"selection":[{"algebra":m.ALG,"logical_class":6,"sha256":sha}]}
+            token=x.lifecycle.begin(json.dumps(scope,sort_keys=True))
+            x.lifecycle.drain(1);x.intent.write_text(json.dumps(scope))
+            index={"entries":[{"algebra":m.ALG,"logical_class":6,"file":"receipt.json"}]}
+            with patch.object(x,"live",return_value=head),patch.object(m,"load_index",return_value=index),patch.object(m,"git"),patch.object(m,"run") as run,patch.object(m,"open_admissions",return_value=[]):
+                run.return_value=json.dumps({"completion_candidate_sha256":"bad"}).encode()
+                with self.assertRaises(ValueError):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertEqual(x.lifecycle.status()["active"]["token"],token)
+                self.assertTrue(x.intent.exists())
+                run.return_value=json.dumps({"completion_candidate_sha256":sha}).encode()
+                x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertFalse(x.lifecycle.status()["closed"])
+                self.assertFalse(x.intent.exists())
+                self.assertEqual(x.lifecycle.status()["last"]["token"],token)
     def test_recovery_scope_admits_only_exact_residual_batches(self):
         scope=m.read(m.ROOT/'execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json')
         sha='0bd0858c43371c655566e152ffcbee919f9b7b7a35824dd3717e981e1188bf8f'

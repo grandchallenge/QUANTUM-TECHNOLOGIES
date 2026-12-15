@@ -73,12 +73,14 @@ class ContinuousTests(unittest.TestCase):
         self.run_distinct_batch_workers(4)
     def test_two_distinct_batch_workers(self):
         self.run_distinct_batch_workers(2)
-    def run_distinct_batch_workers(self,n):
+    def test_drain_during_four_worker_group(self):
+        self.run_distinct_batch_workers(4,drain=True)
+    def run_distinct_batch_workers(self,n,drain=False):
         from unittest.mock import patch
         from threading import Barrier, Lock, RLock, local
         with tempfile.TemporaryDirectory() as td:
             root=pathlib.Path(td);x=s.Supervisor.__new__(s.Supervisor)
-            x.d=x.w=x.root=root;x.workers=n;x.mutex=RLock();x.lane=local();x.lanes={}
+            x.d=x.w=x.root=root;x.workers=n;x.mutex=RLock();x.lane=local();x.lanes={};x.head="a"*40;x.lifecycle=s.Fence(root,"evaluator")
             x.status={k:0 for k in ("durable_local_rows","durable_runtime_seconds","verified_new_rows","runtime_seconds")}
             a="sum_product_bsc_p_0_1";k=11;folder=root/a/"class-011"
             folder.mkdir(parents=True)
@@ -92,17 +94,61 @@ class ContinuousTests(unittest.TestCase):
             def fake_execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds):
                 with lock:seen.append(i)
                 (gate if i<20 else tail).wait()
+                if drain and i==0:x.lifecycle.drain(1)
                 out=folder/f"batch-{i:03d}";out.mkdir()
                 return out,dict(finished_epoch=5,started_epoch=0),True
             def digest(p):
                 if p==evaluator:return s.c.BINARY_SHA
                 if p==graph:return s.b.GRAPHS[a][1]
                 return hashlib.sha256(p.read_bytes()).hexdigest()
-            with patch.object(x,"emit"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
-                x.process_class(a,k,())
-                complete.assert_called_once()
-            self.assertEqual(sorted(seen),list(range(22)))
-            self.assertEqual(x.status["verified_new_rows"],347)
+            with patch.object(x,"emit"),patch.object(x,"checkpoint"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
+                if drain:
+                    with self.assertRaises(s.DrainRequested):x.process_class(a,k,())
+                    complete.assert_not_called()
+                    self.assertTrue(x.lifecycle.status()["closed"])
+                    self.assertIsNone(x.lifecycle.status()["active"])
+                else:
+                    x.process_class(a,k,())
+                    complete.assert_called_once()
+            self.assertEqual(sorted(seen),list(range(n if drain else 22)))
+            self.assertEqual(x.status["verified_new_rows"],16*n if drain else 347)
+    def test_resume_reverifies_checkpoint_before_reopening(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            x=s.Supervisor.__new__(s.Supervisor)
+            x.root=pathlib.Path(td);x.source=x.root/"frozen"
+            x.head="a"*40;x.remote="b"*40
+            x.lifecycle=s.Fence(x.root,"evaluator")
+            alg="sum_product_bsc_p_0_1";folder=x.root/alg/"class-211"
+            folder.mkdir(parents=True)
+            manifest={"entries":[{"batch":i} for i in range(22)]}
+            (folder/"manifest.json").write_text(json.dumps(manifest))
+            token=x.lifecycle.begin(f"{x.head}:{alg}/class-211:batches-020-021")
+            x.lifecycle.drain(1)
+            with patch.object(s.sp,"check_output",return_value="No active sessions found on server"),patch.object(x,"refresh"),patch.object(x,"inventory"),patch.object(s.c,"frozen_inputs"),patch.object(s.b,"recovery_custody"),patch.object(x,"verified_batch") as verify,patch.object(x,"census"),patch.object(x,"checkpoint") as flush,patch.object(s.local,"live",return_value=x.remote):
+                verify.side_effect=ValueError("checkpoint missing")
+                with self.assertRaises(ValueError):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertTrue(x.lifecycle.status()["closed"])
+                self.assertEqual(x.lifecycle.status()["active"]["token"],token)
+                verify.reset_mock();verify.side_effect=None
+                x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertEqual([call.args[3] for call in verify.call_args_list],[20,21])
+                flush.assert_called_once()
+                self.assertFalse(x.lifecycle.status()["closed"])
+                self.assertEqual(x.lifecycle.status()["last"]["token"],token)
+    def test_resume_refuses_provider_and_stale_source(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            x=s.Supervisor.__new__(s.Supervisor);x.root=pathlib.Path(td);x.head="a"*40
+            x.lifecycle=s.Fence(x.root,"evaluator")
+            x.lifecycle.begin("b"*40+":sum_product_bsc_p_0_1/class-211:batches-020-021")
+            x.lifecycle.drain(1)
+            with patch.object(s.sp,"check_output",return_value="QTR session active"):
+                with self.assertRaises(s.LifecycleBlocked):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+            with patch.object(s.sp,"check_output",return_value="No active sessions found on server"),patch.object(x,"refresh"),patch.object(x,"inventory"):
+                x.remote="c"*40
+                with self.assertRaises(s.LifecycleBlocked):x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+            self.assertTrue(x.lifecycle.status()["closed"])
     def test_priority_and_exclusion(self):
         x={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=s.key(a,k))
               for a in s.PREFIX for k in range(1,4)]}
