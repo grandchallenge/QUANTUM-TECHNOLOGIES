@@ -593,7 +593,39 @@ class Supervisor:
         self.status.update(awaiting_admission=len(complete & pending),blocked_classes=len(blocked & pending),
                            durable_local_rows=durable,durable_provider_rows=provider_rows,durable_runtime_seconds=seconds,remaining_classes=len(pending))
         return complete,blocked
-    def loop(self):
+    def verify_lifecycle_recovery(self,state):
+        # Invoked under all existing singleton locks, with admission fenced.
+        # Only fully verified accepted scopes may be cleared automatically.
+        sessions=sp.check_output(["colab","sessions"],timeout=60,text=True)
+        if "No active sessions found on server" not in sessions:
+            raise LifecycleBlocked("provider sessions require reconciliation")
+        self.refresh();self.inventory()
+        observed=self.remote
+        for record in (state["last"],state["active"]):
+            if record is None:continue
+            match=re.fullmatch(r"([0-9a-f]{40}):([a-z0-9_]+)/class-([0-9]{3}):(class-completion|batches-([0-9]{3})-([0-9]{3}))",record["scope"])
+            if match is None or match[1]!=self.head:
+                raise LifecycleBlocked("accepted scope is not bound to current deployment")
+            a,k=match[2],int(match[3])
+            if a not in b.GRAPHS or not 0<=k<256:
+                raise LifecycleBlocked("accepted class identity invalid")
+            folder=self.root/a/f"class-{k:03d}"
+            if match[4]=="class-completion":
+                self.verify_complete(a,k)
+            else:
+                first,last=int(match[5]),int(match[6])
+                if not 0<=first<=last<22:
+                    raise LifecycleBlocked("accepted batch range invalid")
+                m=c.read(folder/"manifest.json")
+                c.frozen_inputs(folder,self.source,a,k)
+                b.recovery_custody(folder,a,k)
+                for i in range(first,last+1):
+                    self.verified_batch(a,k,folder,i,m["entries"][i])
+                self.census(a,k)
+        check(local.live(c.ROOT)==observed,"protected main moved during lifecycle recovery")
+        self.checkpoint()
+        return True
+    def loop(self,resume_generation=None):
         local.disk_guard(self.w);self.refresh();c.profile()
         check(not local.git(c.ROOT,"status","--porcelain","--untracked-files=no").strip(),"modified runner")
         with ExitStack() as stack:
@@ -603,6 +635,9 @@ class Supervisor:
                 fd=os.open(p,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
                 f=stack.enter_context(os.fdopen(fd,"r+"));fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);locks.append(fd)
             check(sp.run(["pgrep","-x","eval-compact"],stdout=sp.DEVNULL).returncode==1,"another evaluator active")
+            if resume_generation is not None:
+                self.lifecycle.reopen(resume_generation,self.verify_lifecycle_recovery)
+            self.lifecycle.check_open()
             from qtr_c90_live_dashboard import serve
             server=serve(self.root/"status.json");stack.callback(server.server_close);stack.callback(server.shutdown)
             while True:
@@ -637,12 +672,14 @@ def main():
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
     p.add_argument("--workers",type=int,choices=(1,2,3,4),default=2)
     p.add_argument("--verify-class",nargs=2,metavar=("ALGEBRA","CLASS"))
+    p.add_argument("--resume-generation",type=int)
     a=p.parse_args();s=Supervisor(a.evidence,a.work,a.solve,a.workers)
     if a.verify_class:
+        check(a.resume_generation is None,"verify-class cannot resume execution")
         alg,k=a.verify_class;k=int(k);check(alg in b.GRAPHS and 0<=k<256,"verify class scope")
         s.refresh();s.verify_complete(alg,k)
     else:
-        try:s.loop()
+        try:s.loop(a.resume_generation)
         except DrainRequested:
             # The ExitStack has released controller locks and dashboard.
             # This is not a WLC quiescence receipt; external census is required.

@@ -437,10 +437,52 @@ class Controller:
         # external publication. An ambiguous exception retains the token.
         with self.lifecycle.accepted(json.dumps(scope,sort_keys=True)):
             self.publish(h,index,selected)
-    def loop(self,once=False):
+    def verify_lifecycle_recovery(self,state):
+        # The existing controller lock is held. Reconcile committed results
+        # only; no new publication or replay of an ambiguous write.
+        h=self.live();index=load_index(ROOT,h)
+        known={(r["algebra"],r["logical_class"]):r for r in index["entries"]}
+        scopes=[]
+        for record in (state["last"],state["active"]):
+            if record is None:continue
+            scope=json.loads(record["scope"])
+            require(set(scope)=={"base","selection"} and re.fullmatch(r"[0-9a-f]{40}",scope["base"]),"lifecycle intent identity")
+            git(ROOT,"merge-base","--is-ancestor",scope["base"],h)
+            require(0<len(scope["selection"])<=MAX_ADMISSION_BATCH,"lifecycle selection size")
+            seen=set()
+            for item in scope["selection"]:
+                a,k=item["algebra"],item["logical_class"]
+                require((a,k) not in seen and (a,k) in known,"lifecycle admission not read back")
+                seen.add((a,k))
+                row=known[(a,k)]
+                rec=json.loads(run(["git","-C",str(ROOT),"show",h+":"+DIR+"/"+row["file"]]))
+                require(rec["completion_candidate_sha256"]==item["sha256"],"lifecycle admission evidence differs")
+                f=self.root/a/f"class-{k:03d}"/"completion.json"
+                require(sha(f)==item["sha256"],"local completion evidence changed")
+            scopes.append(scope)
+        if self.intent.exists():
+            require(read(self.intent) in scopes,"unrecorded admission intent")
+        if self.active.exists():
+            active=read(self.active)
+            pr=json.loads(gh("pr","view",str(active["number"]),"--json","state,headRefOid"))
+            require(pr["state"]=="MERGED" and pr["headRefOid"]==active["head"],"unresolved admission PR")
+            require(not self.reconcile(h,index),"merged admission readback incomplete")
+        if self.intent.exists():
+            # Its full selection was checked against protected receipts above.
+            self.intent.unlink()
+            d=os.open(self.state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(d)
+            finally:os.close(d)
+        require(not self.active.exists() and not self.intent.exists() and not open_admissions(),"admission effect census unresolved")
+        require(self.live()==h,"protected main moved during lifecycle recovery")
+        self.index=index;self.index_head=h
+        return True
+    def loop(self,once=False,resume_generation=None):
         lock=os.open(self.state/"controller.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            if resume_generation is not None:
+                self.lifecycle.reopen(resume_generation,self.verify_lifecycle_recovery)
             while True:
                 try:self.cycle()
                 except (sp.SubprocessError,OSError) as exc:
@@ -461,11 +503,13 @@ def main():
     a=argparse.ArgumentParser()
     for name in ("evidence","work","runner"):a.add_argument("--"+name,type=p.Path,required=True)
     a.add_argument("--once",action="store_true")
+    a.add_argument("--resume-generation",type=int)
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
     require_deployment_runner(x.runner)
     if x.audit_only:
+        require(x.resume_generation is None,"audit-only cannot resume execution")
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")
         h=git(ROOT,"ls-remote","origin","refs/heads/main").split()[0]
@@ -473,7 +517,7 @@ def main():
         print(json.dumps(dict(class_id=f"{alg}/class-{k:03d}",selectors=e["selectors"],passes=passes),sort_keys=True))
     else:
         controller=Controller(x.evidence,x.work,x.runner)
-        try:controller.loop(x.once)
+        try:controller.loop(x.once,x.resume_generation)
         except DrainRequested:
             controller.emit("DRAINED",reason="no outstanding intent or PR; verify custody and locks")
         except LifecycleBlocked:
