@@ -49,7 +49,8 @@ class AdmissionLivenessTest(unittest.TestCase):
             f=P(d)/"completion.json";f.write_text(json.dumps({"batch_evidence":[{"batch":0}]}))
             with self.assertRaisesRegex(ValueError,"batch roster"):m.audit_coverage(f)
     def test_competing_admission_not_duplicated(self):
-        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(".")
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(tmp.name);x.lifecycle=m.Fence(x.root,"admission")
         x.active=P("/nonexistent");x.intent=P("/nonexistent")
         with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=[(1,m.ALG,6,P("receipt"))]),patch.object(m,"open_admissions",return_value=[dict(number=3,headRefName="manual")]),patch.object(x,"emit") as event,patch.object(x,"publish") as publish:
             x.cycle();publish.assert_not_called()
@@ -65,9 +66,11 @@ class AdmissionLivenessTest(unittest.TestCase):
         self.assertNotEqual(m.HYBRID_PIN,m.REBIND_PIN)
 
     def test_bounded_admission_batch_selects_eight_oldest(self):
-        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(".")
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        x=m.Controller.__new__(m.Controller);x.index_head=None;x.root=P(tmp.name);x.lifecycle=m.Fence(x.root,"admission")
         x.active=P("/nonexistent");x.intent=P("/nonexistent")
-        items=[(i,m.ALG,i,P(str(i))) for i in range(10)]
+        items=[(i,m.ALG,i,x.root/str(i)) for i in range(10)]
+        for _,_,_,f in items:f.write_text("candidate")
         with patch.object(x,"live",return_value="head"),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(x,"reconcile",return_value=False),patch.object(m,"pending",return_value=items),patch.object(m,"open_admissions",return_value=[]),patch.object(x,"publish") as publish:
             x.cycle();publish.assert_called_once_with("head",{"entries":[]},items[:8])
 

@@ -4,6 +4,8 @@ import argparse, fcntl, hashlib, json, os, pathlib as p, re, subprocess as sp, s
 from datetime import datetime,timezone
 ROOT=p.Path(__file__).resolve().parents[1]
 REPO="grandchallenge/QUANTUM-TECHNOLOGIES"
+sys.path.insert(0,str(ROOT/"scripts"))
+from qtr_c90_lifecycle import Fence, DrainRequested, LifecycleBlocked
 INDEX="evidence/QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
 DIR="evidence/c90-continuous-admissions"
 PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
@@ -42,6 +44,9 @@ def atomic(path,obj):
         with os.fdopen(fd,"w") as f:
             json.dump(obj,f,sort_keys=True);f.write("\n");f.flush();os.fsync(f.fileno())
         os.replace(name,path)
+        d=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(d)
+        finally:os.close(d)
     finally:p.Path(name).unlink(missing_ok=True)
 def pending(index,workspace):
     admitted={(e["algebra"],e["logical_class"]) for e in index["entries"]}
@@ -279,6 +284,7 @@ class Controller:
         local.disk_guard(w)
         self.d=d;self.w=w;self.runner=runner;self.root=w/"continuous"
         self.state=self.root/"admission-controller";self.state.mkdir(mode=0o700,exist_ok=True)
+        self.lifecycle=Fence(self.root,"admission")
         self.status=self.state/"status.json";self.active=self.state/"active.json";self.intent=self.state/"intent.json"
         self.head=git(ROOT,"rev-parse","HEAD");self.last=None;self.index_head=None;self.index=None
     def emit(self,phase,**kw):
@@ -385,6 +391,9 @@ class Controller:
         self.emit("PR_CREATED",pr=number,classes=len(added),progress_token="pr:"+str(number)+":"+head)
         self.reconcile(h,index)
     def cycle(self):
+        state=self.lifecycle.status()
+        if state["active"] is not None:
+            raise LifecycleBlocked("admission acceptance token requires authoritative reconciliation")
         h=self.live()
         if h!=self.index_head:
             self.index=load_index(ROOT,h);self.index_head=h
@@ -403,6 +412,12 @@ class Controller:
                     require(rec["completion_candidate_sha256"]==x["sha256"],"fulfilled intent evidence differs")
                 self.emit("ADMITTED_RECOVERED",admitted=4+len(index["entries"]),progress_token="readback:"+h)
                 self.intent.unlink()
+        if self.lifecycle.status()["closed"]:
+            # Existing active PR reconciliation above is allowed. Do not
+            # republish an intent without a recorded PR or verified merge.
+            if self.intent.exists() or self.active.exists() or open_admissions():
+                raise LifecycleBlocked("unreconciled admission intent or PR")
+            raise DrainRequested("no outstanding admission intent or PR")
         if not items:
             self.emit("IDLE_NO_PENDING",admitted=4+len(index["entries"]),pending=0);return
         prs=open_admissions()
@@ -416,8 +431,12 @@ class Controller:
                 item=by.get((row["algebra"],row["logical_class"]))
                 require(item is not None and sha(item[3])==row["sha256"],"outstanding intent evidence changed")
                 selected.append(item)
+        else:selected=items[:MAX_ADMISSION_BATCH]
+        scope=dict(base=h,selection=[dict(algebra=a,logical_class=k,sha256=sha(f)) for _,a,k,f in selected])
+        # The acceptance fence covers creation of the durable intent and
+        # external publication. An ambiguous exception retains the token.
+        with self.lifecycle.accepted(json.dumps(scope,sort_keys=True)):
             self.publish(h,index,selected)
-        else:self.publish(h,index,items[:MAX_ADMISSION_BATCH])
     def loop(self,once=False):
         lock=os.open(self.state/"controller.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         try:
@@ -452,5 +471,12 @@ def main():
         h=git(ROOT,"ls-remote","origin","refs/heads/main").split()[0]
         e,passes=audit(x.work/"continuous"/alg/f"class-{k:03d}"/"completion.json",x.runner,x.evidence,x.work,h)
         print(json.dumps(dict(class_id=f"{alg}/class-{k:03d}",selectors=e["selectors"],passes=passes),sort_keys=True))
-    else:Controller(x.evidence,x.work,x.runner).loop(x.once)
+    else:
+        controller=Controller(x.evidence,x.work,x.runner)
+        try:controller.loop(x.once)
+        except DrainRequested:
+            controller.emit("DRAINED",reason="no outstanding intent or PR; verify custody and locks")
+        except LifecycleBlocked:
+            controller.emit("DRAIN_BLOCKED",reason="unresolved acceptance or external effect")
+            raise
 if __name__=="__main__":main()
