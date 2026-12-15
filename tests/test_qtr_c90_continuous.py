@@ -73,7 +73,9 @@ class ContinuousTests(unittest.TestCase):
         self.run_distinct_batch_workers(4)
     def test_two_distinct_batch_workers(self):
         self.run_distinct_batch_workers(2)
-    def run_distinct_batch_workers(self,n):
+    def test_drain_during_four_worker_group(self):
+        self.run_distinct_batch_workers(4,drain=True)
+    def run_distinct_batch_workers(self,n,drain=False):
         from unittest.mock import patch
         from threading import Barrier, Lock, RLock, local
         with tempfile.TemporaryDirectory() as td:
@@ -92,6 +94,7 @@ class ContinuousTests(unittest.TestCase):
             def fake_execute(a,k,i,sel,j,folder,graph,evaluator,identity,expected,lockfds):
                 with lock:seen.append(i)
                 (gate if i<20 else tail).wait()
+                if drain and i==0:x.lifecycle.drain(1)
                 out=folder/f"batch-{i:03d}";out.mkdir()
                 return out,dict(finished_epoch=5,started_epoch=0),True
             def digest(p):
@@ -99,10 +102,16 @@ class ContinuousTests(unittest.TestCase):
                 if p==graph:return s.b.GRAPHS[a][1]
                 return hashlib.sha256(p.read_bytes()).hexdigest()
             with patch.object(x,"emit"),patch.object(x,"checkpoint"),patch.object(x,"resource_wait"),patch.object(x,"census",return_value="head"),patch.object(x,"plan",return_value={"entries":entries}),patch.object(x,"old_candidate",return_value=(None,None)),patch.object(x,"execute",side_effect=fake_execute),patch.object(x,"candidate"),patch.object(x,"complete") as complete,patch.object(s.sp,"check_output",return_value=""),patch.object(s.c,"digest",side_effect=digest),patch.object(s.c,"available",return_value=s.c.RESERVE+n*s.c.CAP),patch.object(s,"windows_headroom",return_value=dict(free_bytes=9*2**30,cpu_percent=29)),patch.object(s.os,"sched_getaffinity",return_value=set(range(8))):
-                x.process_class(a,k,())
-                complete.assert_called_once()
-            self.assertEqual(sorted(seen),list(range(22)))
-            self.assertEqual(x.status["verified_new_rows"],347)
+                if drain:
+                    with self.assertRaises(s.DrainRequested):x.process_class(a,k,())
+                    complete.assert_not_called()
+                    self.assertTrue(x.lifecycle.status()["closed"])
+                    self.assertIsNone(x.lifecycle.status()["active"])
+                else:
+                    x.process_class(a,k,())
+                    complete.assert_called_once()
+            self.assertEqual(sorted(seen),list(range(n if drain else 22)))
+            self.assertEqual(x.status["verified_new_rows"],16*n if drain else 347)
     def test_priority_and_exclusion(self):
         x={"work_units":[dict(algebra=a,logical_class=k,work_unit_id=s.key(a,k))
               for a in s.PREFIX for k in range(1,4)]}
