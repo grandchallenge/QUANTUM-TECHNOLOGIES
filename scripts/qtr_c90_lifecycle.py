@@ -49,14 +49,14 @@ class Fence:
         except FileNotFoundError:
             return dict(record_type="QTR_C90_LIFECYCLE_FENCE/1",
                         service=self.service, generation=0,
-                        closed=False, active=None)
+                        closed=False, active=None, last=None)
         try:
             with os.fdopen(fd) as f:
                 state = json.load(f)
         except (ValueError, OSError) as exc:
             raise LifecycleBlocked("unreadable durable fence") from exc
         if (not isinstance(state, dict) or set(state) !=
-                {"record_type", "service", "generation", "closed", "active"}
+                {"record_type", "service", "generation", "closed", "active", "last"}
                 or state["record_type"] != "QTR_C90_LIFECYCLE_FENCE/1"
                 or state["service"] != self.service
                 or type(state["generation"]) is not int
@@ -73,6 +73,15 @@ class Fence:
             or active["generation"] not in (state["generation"], state["generation"] - int(state["closed"]))
         ):
             raise LifecycleBlocked("invalid durable acceptance token")
+        last = state["last"]
+        if last is not None and (
+            not isinstance(last, dict) or set(last) != {"token", "scope", "generation"}
+            or not isinstance(last["token"], str) or not last["token"]
+            or not isinstance(last["scope"], str) or not last["scope"]
+            or type(last["generation"]) is not int
+            or not 0 <= last["generation"] <= state["generation"]
+        ):
+            raise LifecycleBlocked("invalid last settled scope")
         return state
 
     def write(self, state):
@@ -137,6 +146,7 @@ class Fence:
             s = self.read()
             if not s["active"] or s["active"]["token"] != token:
                 raise LifecycleBlocked("acceptance token mismatch")
+            s["last"] = s["active"]
             s["active"] = None
             self.write(s)
 
@@ -161,6 +171,7 @@ class Fence:
                 raise LifecycleBlocked("resume requires closed admission")
             if verify(s) is not True:
                 raise LifecycleBlocked("recovery evidence not verified")
+            if s["active"] is not None:s["last"] = s["active"]
             s.update(closed=False, active=None)
             self.write(s)
 

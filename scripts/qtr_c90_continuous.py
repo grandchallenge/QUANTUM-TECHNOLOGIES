@@ -24,11 +24,13 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
 LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53")
 
+LEGACY_PINS += ("5aeee674c022bb24ff9c846aa1370d2b1c1e76be",)
+
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
     # Accept either the current closure or that fixed protected predecessor,
     # never arbitrary old heads or a modified evaluator.
-    for pin in (head,PRE_REBIND_HYBRID_PIN,"07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53"):
+    for pin in (head,PRE_REBIND_HYBRID_PIN,"5aeee674c022bb24ff9c846aa1370d2b1c1e76be","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53"):
         if not local.git(c.ROOT,"diff","--name-only",pin,provider_head,"--",
                          "scripts","reference","execution").strip():
             return True
@@ -398,34 +400,37 @@ class Supervisor:
         check(c.digest(pre)==lease["provider_readback_sha256"] and all(
               f"[{name}] {provider} |" in p.read_text() for p in (pre,post)),"owned provider readback")
         return rows,receipt
+    def verified_batch(self,a,k,folder,i,e):
+        sel=folder/e["selector_file"]
+        j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
+        exact_scope(j,a,k,i,sel)
+        reuse,expected=self.old_candidate(a,k,i,sel,j)
+        if b.class_provenance(a,k,i)=="COLAB_PROVIDER_CUSTODY":
+            rows,receipt=self.provider_batch(a,k,folder,i,e)
+        elif reuse:rows,receipt=reuse
+        else:
+            base=folder/f"batch-{i:03d}"
+            valid=[p for p in base.glob("attempt-*") if (p/"runtime.json").is_file()]
+            check(len(valid)==1,"missing or ambiguous completed batch")
+            out=valid[0];r=receipt_check(out,j,sel)
+            binding=c.read(out/"binding.json")
+            check(binding["protected_head"] in (*LEGACY_PINS,self.head) and binding["attempt"]==int(out.name[-1]) and
+                  binding["retained_candidate_sha256"]==expected,"batch protected identity")
+            rows=out/"rows.jsonl";receipt=out/"candidate.json";candidate=c.read(receipt)
+            check(candidate["record_type"]=="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1" and
+                  candidate["runtime_sha256"]==c.digest(out/"runtime.json") and
+                  all(candidate[x]==v for x,v in r.items() if x!="record_type"),"candidate receipt drift")
+            check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
+        c.verify_rows(j,sel,rows)
+        entry=dict(batch=i,count=j["count"],selectors_sha256=c.digest(sel),
+                            rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance=b.class_provenance(a,k,i))
+        return entry,rows.read_bytes(),sel.read_bytes()
     def collect(self,a,k,folder,m):
         b.recovery_custody(folder,a,k)
         entries=[];raw=[];selectors=[]
         for i,e in enumerate(m["entries"]):
-            sel=folder/e["selector_file"]
-            j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
-            exact_scope(j,a,k,i,sel)
-            reuse,expected=self.old_candidate(a,k,i,sel,j)
-            if b.class_provenance(a,k,i)=="COLAB_PROVIDER_CUSTODY":
-                rows,receipt=self.provider_batch(a,k,folder,i,e)
-            elif reuse:rows,receipt=reuse
-            else:
-                base=folder/f"batch-{i:03d}"
-                valid=[p for p in base.glob("attempt-*") if (p/"runtime.json").is_file()]
-                check(len(valid)==1,"missing or ambiguous completed batch")
-                out=valid[0];r=receipt_check(out,j,sel)
-                binding=c.read(out/"binding.json")
-                check(binding["protected_head"] in (*LEGACY_PINS,self.head) and binding["attempt"]==int(out.name[-1]) and
-                      binding["retained_candidate_sha256"]==expected,"batch protected identity")
-                rows=out/"rows.jsonl";receipt=out/"candidate.json";candidate=c.read(receipt)
-                check(candidate["record_type"]=="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1" and
-                      candidate["runtime_sha256"]==c.digest(out/"runtime.json") and
-                      all(candidate[x]==v for x,v in r.items() if x!="record_type"),"candidate receipt drift")
-                check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
-            c.verify_rows(j,sel,rows)
-            entries.append(dict(batch=i,count=j["count"],selectors_sha256=c.digest(sel),
-                                rows_sha256=c.digest(rows),receipt_sha256=c.digest(receipt),provenance=b.class_provenance(a,k,i)))
-            raw.append(rows.read_bytes());selectors.append(sel.read_bytes())
+            entry,rows,sel=self.verified_batch(a,k,folder,i,e)
+            entries.append(entry);raw.append(rows);selectors.append(sel)
         check([e["batch"] for e in entries]==list(range(22)) and sum(e["count"] for e in entries)==347,
               "complete class coverage")
         check(b.sha(b"".join(selectors))==m["input_sha256"],"complete selector digest")
