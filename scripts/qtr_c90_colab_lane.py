@@ -10,6 +10,11 @@ ARTIFACTS={
  "min_plus_hamming":(10442143252,"6b9c94bd62cd4b3818396bc2c48b66cfe63958d37ce8d5ab2b846d0fb701d38f")}
 REMOTE="/content/gcl-c90-lane"
 CREDIT_RESERVE=5.0
+# Steward docket #114 comment 7766529699: one bounded two-lease trial.
+LOW_CREDIT_STOP=0.45
+LOW_CREDIT_RATE=0.16
+LOW_CREDIT_LEASE_SECONDS=4*3600
+LOW_CREDIT_APPROVAL="7766529699"
 REMOTE_WIDTH=4
 MAX_LEASE_SECONDS=4*3600
 CAPACITY_RETRY_SECONDS=300
@@ -89,6 +94,49 @@ def budget(text):
     rate=re.search(r"Usage rate: ([0-9.]+)/hr",text)
     check(match and rate,"compute budget readback")
     return float(match[1]),float(rate[1])
+
+def low_credit_budget(text,allocation=False):
+    balance,rate=budget(text)
+    check(LOW_CREDIT_STOP<balance<=1.25,"temporary credit envelope exhausted or changed")
+    check(0<=rate<=(0.08 if allocation else LOW_CREDIT_RATE),"temporary rate ceiling")
+    return balance,rate
+
+def physical_census():
+    code="""import importlib.metadata,json
+from colab_cli.common import state
+assert importlib.metadata.version('google-colab-cli')=='0.7.4'
+print(json.dumps(sorted(x.endpoint for x in state.client.list_assignments())))
+"""
+    fd=os.open(P("/tmp")/f"gcl-qtr-colab-cli-{os.getuid()}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        import json
+        return json.loads(sp.check_output([str(P.home()/".local/share/uv/tools/google-colab-cli/bin/python"),"-I","-c",code],timeout=60,text=True))
+    finally:os.close(fd)
+
+def low_credit_claim(root,algebra,name,sessions):
+    # Under existing global allocator lock. Never reset an attempted claim.
+    check(algebra in ARTIFACTS,"temporary algebra scope")
+    marker=root/f"standard-cpu-{LOW_CREDIT_APPROVAL}-{algebra}.json"
+    allowed=set()
+    for a in ARTIFACTS:
+        f=root/f"standard-cpu-{LOW_CREDIT_APPROVAL}-{a}.json"
+        if f.exists():
+            r=c.read(f)
+            check(r["approval"]==LOW_CREDIT_APPROVAL and r["algebra"]==a and r["session"] in b.COLAB_LANES.values(),"temporary claim identity")
+            allowed.add(r["session"])
+    named=re.findall(r"^\[([^\]]+)\] (\S+) \| Hardware:",sessions,re.M)
+    names=[n for n,_ in named]
+    check(len(names)<=1 and set(names)<=allowed,"temporary session census")
+    check(sorted(e for _,e in named)==physical_census(),"temporary physical endpoint census")
+    check(not marker.exists(),"temporary lease already requested")
+    with marker.open("x") as f:
+        import json
+        json.dump(dict(approval=LOW_CREDIT_APPROVAL,algebra=algebra,session=name,utc=s.utc()),f,sort_keys=True)
+        f.flush();os.fsync(f.fileno())
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
+    try:os.fsync(fd)
+    finally:os.close(fd)
 
 def next_class(index,a,root,slot=0,width=1):
     for j in sorted(index["work_units"],key=lambda j:j["logical_class"]):
@@ -262,6 +310,7 @@ class Lane:
         self.folder=self.root/self.a/f"class-{self.k:03d}"
         self.folder.parent.mkdir(mode=0o700,exist_ok=True)
         self.pid=None;self.deadline=0;self.attempt=args.attempt;self.rows=0
+        self.low_credit=getattr(args,"low_credit",False);self.credit_checked=0
         self.status=self.root/f"colab-lane-{self.a}-{args.slot}.json";self.stage=None;self.mutex=RLock();self.active=set();self.width=1
     def emit(self,phase,**kw):
         with self.mutex:
@@ -275,6 +324,9 @@ class Lane:
             check(time.time()<self.deadline,"provider lease deadline")
             try:
                 result=owned(self.name,self.pid)
+                if getattr(self,"low_credit",False) and time.monotonic()-self.credit_checked>=60:
+                    low_credit_budget(cli("usage"))
+                    self.credit_checked=time.monotonic()
                 check(time.time()<self.deadline,"provider lease deadline")
                 return result
             except (sp.TimeoutExpired,OSError):
@@ -306,12 +358,17 @@ class Lane:
         check(f"[{self.name}]" not in sessions,"existing provider requires reconciliation")
         names=set(re.findall(r"\[([^\]]*(?:qtr|c90)[^\]]*)\]",sessions,re.I))
         check(names<=set(b.COLAB_LANES.values()) and len(names)<REMOTE_WIDTH,"remote concurrency or ownership boundary")
-        balance,rate=budget(cli("usage"))
-        check(balance>CREDIT_RESERVE,"compute credit reserve reached")
+        low=getattr(self,"low_credit",False)
+        if low:balance,rate=low_credit_budget(cli("usage"),allocation=True)
+        else:
+            balance,rate=budget(cli("usage"))
+            check(balance>CREDIT_RESERVE,"compute credit reserve reached")
         check(not capacity_wait(self.root,sessions),"provider capacity cooldown")
+        if low:low_credit_claim(self.root,self.a,self.name,sessions)
         self.stage.mkdir(mode=0o700)
         self.emit("ALLOCATING")
-        try:(self.stage/"allocation.log").write_text(cli("new","--high-mem","-s",self.name,timeout=120))
+        flags=() if low else ("--high-mem",)
+        try:(self.stage/"allocation.log").write_text(cli("new",*flags,"-s",self.name,timeout=120))
         except (sp.SubprocessError,OSError) as e:
             msg=str(getattr(e,"output",None) or type(e).__name__)
             (self.stage/"allocation.log").write_text(msg)
@@ -322,15 +379,22 @@ class Lane:
                 if CAPACITY_REFUSAL in msg:
                     self.stage=record_capacity_refusal(self.root,self.stage,self.name,sessions)
                     raise ValueError("provider capacity refused; no lease allocated")
+                check(not low,"temporary standard allocation outcome unconfirmed")
                 check(re.search(r"unavailable|no capacity|quota|not available",msg,re.I),"high-RAM allocation unconfirmed")
                 (self.stage/"standard-fallback.log").write_text(cli("new","-s",self.name,timeout=120))
         text=cli("status","-s",self.name,timeout=30)
         self.pid=identity(text,self.name);self.deadline=int(time.time())+MAX_LEASE_SECONDS
         (self.stage/"allocation.txt").write_text(text);self.emit("ALLOCATED")
+        if low:
+            check(" | Shape: Standard |" in text,"temporary allocation is not Standard CPU")
+            self.deadline=min(self.deadline,int(time.time())+LOW_CREDIT_LEASE_SECONDS)
         usage=cli("usage");(self.stage/"usage.txt").write_text(usage)
-        balance,rate=budget(usage)
-        check(balance>CREDIT_RESERVE and rate>=0,"compute credit reserve or unverified rate")
-        if rate>0:self.deadline=min(self.deadline,int(time.time()+3600*(balance-CREDIT_RESERVE)/rate*0.8))
+        if low:balance,rate=low_credit_budget(usage)
+        else:
+            balance,rate=budget(usage)
+            check(balance>CREDIT_RESERVE and rate>=0,"compute credit reserve or unverified rate")
+        reserve=LOW_CREDIT_STOP if low else CREDIT_RESERVE
+        if rate>0:self.deadline=min(self.deadline,int(time.time()+3600*(balance-reserve)/rate*0.8))
         check(self.deadline-time.time()>1800,"insufficient compute budget")
     def stage_inputs(self):
         aid,sha=ARTIFACTS[self.a];archive=self.d.parent.parent/"2026-11-19"/f"{aid}.zip"
@@ -456,8 +520,10 @@ print('STAGED_HASHES_AND_MEMORY_PASS')
         self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i])
     def batch(self,i,m,manifest,slot=0):
         s.local.disk_guard(self.w)
-        balance,_=budget(cli("usage"))
-        check(balance>CREDIT_RESERVE,"compute credit reserve reached")
+        if getattr(self,"low_credit",False):low_credit_budget(cli("usage"))
+        else:
+            balance,_=budget(cli("usage"))
+            check(balance>CREDIT_RESERVE,"compute credit reserve reached")
         stem=self.folder/f"batch-{i:03d}"
         if stem.with_suffix(".verified.json").exists():
             self.sup.provider_batch(self.a,self.k,self.folder,i,m["entries"][i]);return
@@ -681,8 +747,12 @@ def rolling(args,manifest):
                 s.local.disk_guard(args.work)
                 if (root/"PAUSE").exists() or (root/"PAUSE_COLAB").exists():
                     state("PAUSED","operator pause");time.sleep(60);continue
-                balance,_=budget(cli("usage"))
-                if balance<=CREDIT_RESERVE:
+                if getattr(args,"low_credit",False):
+                    low_credit_budget(cli("usage"),allocation=True)
+                    check(not (root/f"standard-cpu-{LOW_CREDIT_APPROVAL}-{args.algebra}.json").exists(),"temporary lease already requested")
+                    balance=1.25
+                else:balance,_=budget(cli("usage"))
+                if not getattr(args,"low_credit",False) and balance<=CREDIT_RESERVE:
                     state("CREDIT_RESERVE","existing credits reserved");time.sleep(300);continue
                 sup.inventory()
                 if sup.status["awaiting_admission"]>=s.BACKLOG:
@@ -713,14 +783,21 @@ def rolling(args,manifest):
                 # One lane per algebra and one class lock inside Lane.run.
                 lane=Lane(args)
                 lane.run(manifest)
+                if getattr(args,"low_credit",False):
+                    # Retain the actual class status and evidence rather than
+                    # replacing it with a zero-row rolling status.
+                    print("TEMPORARY_LEASE_COMPLETE",flush=True)
+                    return
                 if (folder/"completion.json").is_file():
                     failures=0;continue
                 state("RETRY_WAIT","incomplete class; retain receipts")
                 time.sleep(60)
             except (sp.SubprocessError,OSError,TimeoutError) as exc:
+                if getattr(args,"low_credit",False):print("TEMPORARY_BLOCKED",type(exc).__name__,flush=True);raise
                 failures+=1;state("RETRY_WAIT",type(exc).__name__);time.sleep(min(300,30*2**min(failures,4)))
             except ValueError as exc:
                 reason=str(exc)
+                if getattr(args,"low_credit",False):print("TEMPORARY_BLOCKED",reason,flush=True);raise
                 # Ownership/closure/exhaustion are genuine boundaries, not
                 # permission to discard receipts or move onto another class.
                 if reason in ("protected execution closure changed","modified runner",
@@ -737,10 +814,13 @@ def main():
     for n in ("evidence","work","solve"):p.add_argument("--"+n,type=P,required=True)
     p.add_argument("--prepare",action="store_true")
     p.add_argument("--rolling",action="store_true")
+    p.add_argument("--low-credit",action="store_true")
     p.add_argument("--slot",type=int,choices=(0,1),default=0)
     p.add_argument("--algebra",choices=tuple(ARTIFACTS));p.add_argument("--logical-class",type=int,default=2)
     p.add_argument("--attempt",type=int,choices=(1,2),default=1)
     a=p.parse_args();os.umask(0o077)
+    if a.low_credit:
+        check(a.rolling and not a.prepare and a.slot==0 and a.algebra in ARTIFACTS,"temporary standard CPU scope")
     sup=s.Supervisor(a.evidence,a.work,a.solve,2);sup.refresh()
     manifest=prepare_manifest(a.evidence)
     if a.rolling:

@@ -4,6 +4,38 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
 import qtr_c90_colab_lane as lane
 class ColabLaneTests(unittest.TestCase):
+    def test_low_credit_budget(self):
+        self.assertEqual(lane.low_credit_budget("Current balance: 1.25 compute units\nUsage rate: 0.16/hr"),(1.25,.16))
+        for balance,rate,allocation in ((.45,0,False),(1.26,0,False),(1.25,.17,False),(1.25,.16,True)):
+            with self.assertRaises(ValueError):
+                lane.low_credit_budget(f"Current balance: {balance} compute units\nUsage rate: {rate}/hr",allocation)
+        self.assertEqual(lane.CREDIT_RESERVE,5)
+    def test_low_credit_claim_single_use_and_physical_census(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            a="min_plus_hamming";name=lane.b.COLAB_LANES[a,109]
+            other="soft_tropical_base_2";name2=lane.b.COLAB_LANES[other,107]
+            with patch.object(lane,"physical_census",return_value=["orphan"]):
+                with self.assertRaises(ValueError):lane.low_credit_claim(root,a,name,"No active sessions found")
+            with patch.object(lane,"physical_census",return_value=[]):
+                lane.low_credit_claim(root,a,name,"No active sessions found")
+                with self.assertRaises(ValueError):lane.low_credit_claim(root,a,name,"No active sessions found")
+            with patch.object(lane,"physical_census",return_value=["exact"]):
+                lane.low_credit_claim(root,other,name2,f"[{name}] exact | Hardware: CPU | Shape: Standard |")
+            self.assertEqual(len(list(root.glob("standard-cpu-*.json"))),2)
+    def test_low_credit_standard_only_and_release_budget(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td);x=lane.Lane.__new__(lane.Lane)
+            x.root=root;x.stage=root/"provider-attempt-1";x.a="min_plus_hamming";x.name=lane.b.COLAB_LANES[x.a,109]
+            x.pid=None;x.low_credit=True
+            usage="Current balance: 1.25 compute units\nUsage rate: 0/hr"
+            post="Current balance: 1.24 compute units\nUsage rate: 0.08/hr"
+            status=f"[{x.name}] exact | Hardware: CPU | Shape: Standard | Variant: DEFAULT | Status: IDLE"
+            with patch.object(x,"emit"),patch.object(lane,"physical_census",return_value=[]),patch.object(lane,"cli",side_effect=["No active sessions found",usage,"allocated",status,post]) as cli:
+                x._allocate()
+                self.assertIn(("new","-s",x.name),[i.args for i in cli.call_args_list])
+                self.assertLessEqual(x.deadline-lane.time.time(),4*3600)
+                self.assertEqual(x.pid,"exact")
     def test_provider_identity(self):
         name="gcl-qtr-soft-002-20261201"
         line=f"[{name}] m-hm-test | Hardware: CPU | Shape: High-RAM | Variant: DEFAULT | Status: IDLE"
