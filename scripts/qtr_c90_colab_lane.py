@@ -101,6 +101,19 @@ def low_credit_budget(text,allocation=False):
     check(0<=rate<=(0.08 if allocation else LOW_CREDIT_RATE),"temporary rate ceiling")
     return balance,rate
 
+def physical_census():
+    code="""import importlib.metadata,json
+from colab_cli.common import state
+assert importlib.metadata.version('google-colab-cli')=='0.7.4'
+print(json.dumps(sorted(x.endpoint for x in state.client.list_assignments())))
+"""
+    fd=os.open(P("/tmp")/f"gcl-qtr-colab-cli-{os.getuid()}.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        import json
+        return json.loads(sp.check_output([str(P.home()/".local/share/uv/tools/google-colab-cli/bin/python"),"-I","-c",code],timeout=60,text=True))
+    finally:os.close(fd)
+
 def low_credit_claim(root,algebra,name,sessions):
     # Under existing global allocator lock. Never reset an attempted claim.
     check(algebra in ARTIFACTS,"temporary algebra scope")
@@ -112,8 +125,10 @@ def low_credit_claim(root,algebra,name,sessions):
             r=c.read(f)
             check(r["approval"]==LOW_CREDIT_APPROVAL and r["algebra"]==a and r["session"] in b.COLAB_LANES.values(),"temporary claim identity")
             allowed.add(r["session"])
-    names=re.findall(r"^\[([^\]]+)\] \S+ \| Hardware:",sessions,re.M)
+    named=re.findall(r"^\[([^\]]+)\] (\S+) \| Hardware:",sessions,re.M)
+    names=[n for n,_ in named]
     check(len(names)<=1 and set(names)<=allowed,"temporary session census")
+    check(sorted(e for _,e in named)==physical_census(),"temporary physical endpoint census")
     check(not marker.exists(),"temporary lease already requested")
     with marker.open("x") as f:
         import json
@@ -778,11 +793,11 @@ def rolling(args,manifest):
                 state("RETRY_WAIT","incomplete class; retain receipts")
                 time.sleep(60)
             except (sp.SubprocessError,OSError,TimeoutError) as exc:
-                if getattr(args,"low_credit",False):state("BLOCKED",type(exc).__name__);raise
+                if getattr(args,"low_credit",False):print("TEMPORARY_BLOCKED",type(exc).__name__,flush=True);raise
                 failures+=1;state("RETRY_WAIT",type(exc).__name__);time.sleep(min(300,30*2**min(failures,4)))
             except ValueError as exc:
                 reason=str(exc)
-                if getattr(args,"low_credit",False):state("BLOCKED",reason);raise
+                if getattr(args,"low_credit",False):print("TEMPORARY_BLOCKED",reason,flush=True);raise
                 # Ownership/closure/exhaustion are genuine boundaries, not
                 # permission to discard receipts or move onto another class.
                 if reason in ("protected execution closure changed","modified runner",
