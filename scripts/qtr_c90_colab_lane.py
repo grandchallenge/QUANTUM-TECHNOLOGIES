@@ -24,6 +24,7 @@ TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_executio
  "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
  "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261204.json",
  "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json",
+ "execution/external/QTR-C90-EXACT-DECODER-001/CHAD-RECOVERY-20261210.json",
  "reference/qtr_c90_native_eval_compact_refs_candidate.cpp",
  "evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
 def check(ok,msg):c.check(ok,msg)
@@ -616,6 +617,9 @@ print("QTR_RESOURCE "+json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.av
             except (sp.TimeoutExpired,OSError):
                 if attempt==2:raise
                 time.sleep(3)
+        if self.stage is not None:
+            # Private resource-only probe; keep original output for diagnosis.
+            (self.stage/f"resource-census-{uuid.uuid4().hex}.txt").write_text(out[:32768])
         lines=[x for x in out.splitlines() if x.startswith("QTR_RESOURCE ")]
         check(len(lines)==1,"provider resource census missing")
         info=__import__("json").loads(lines[0].split(" ",1)[1])

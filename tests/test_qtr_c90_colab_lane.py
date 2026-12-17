@@ -4,6 +4,23 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
 import qtr_c90_colab_lane as lane
 class ColabLaneTests(unittest.TestCase):
+    def test_transport_archive_is_importable_in_isolation(self):
+        import subprocess,tarfile
+        with tempfile.TemporaryDirectory() as td:
+            root=pathlib.Path(td)
+            archive=root/"transport.tar"
+            with tarfile.open(archive,"w") as t:
+                for rel in lane.TRANSPORT:
+                    t.add(ROOT/rel,arcname=rel)
+            with tarfile.open(archive) as t:
+                t.extractall(root/"extracted")
+            result=subprocess.check_output([sys.executable,"-I","-c",
+                "import sys,json;sys.path.insert(0,sys.argv[1]);import qtr_c90_compact_batch as c;print(json.dumps(dict(cpus=c.cpu_capacity(),available_bytes=c.available())))",
+                str(root/"extracted"/"scripts")],cwd=root,text=True,timeout=30)
+            data=__import__("json").loads(result)
+            self.assertGreater(data["cpus"],0)
+            self.assertGreaterEqual(data["available_bytes"],0)
+
     def test_low_credit_budget(self):
         self.assertEqual(lane.low_credit_budget("Current balance: 1.25 compute units\nUsage rate: 0.16/hr"),(1.25,.16))
         for balance,rate,allocation in ((.45,0,False),(1.26,0,False),(1.25,.17,False),(1.25,.16,True)):
