@@ -51,6 +51,9 @@ class ColabLaneTests(unittest.TestCase):
             a.write_bytes(b"changed")
             with self.assertRaises(ValueError):lane.copy_exact(b,a)
             self.assertEqual(b.read_bytes(),b"test")
+    def test_fallback_transport_dependencies(self):
+        for p in (lane.b.CHAD_RECOVERY_PATH,lane.b.FALLBACK_PATH):
+            self.assertIn(str(p.relative_to(lane.c.ROOT)),lane.TRANSPORT)
     def test_exact_provenance(self):
         self.assertEqual(set(lane.b.COLAB_LANES),{(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)})
         self.assertEqual(len(set(lane.b.COLAB_LANES.values())),508)
