@@ -23,8 +23,9 @@ ENDPOINT_RELEASE_PIN="3ce3c7f45c3fb076f4ea09cc8eac76156e3cc9c2"
 PRIOR_DEPLOYMENT_PIN="8865bd1311c8694ce419ccdaa7db0d7442b61f09"
 CHAD_RECOVERY_PIN="8cde729e9a928de3384de18119d138977f2b4c53"
 FOUR_WORKER_PIN="5aeee674c022bb24ff9c846aa1370d2b1c1e76be"
-DEPLOYMENT_PIN="5ca1f5c7ecc77dfac218302d840ab74697e4eabd"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,PRIOR_DEPLOYMENT_PIN,CHAD_RECOVERY_PIN,FOUR_WORKER_PIN,DEPLOYMENT_PIN)
+PRE_FALLBACK_PIN="5ca1f5c7ecc77dfac218302d840ab74697e4eabd"
+DEPLOYMENT_PIN="66f90b136a17376aab5579ec0d98d0248cb2f996"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,PRIOR_DEPLOYMENT_PIN,CHAD_RECOVERY_PIN,FOUR_WORKER_PIN,PRE_FALLBACK_PIN,DEPLOYMENT_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -74,7 +75,11 @@ def recovery_entry(a,k):
     r=read(RECOVERY_ROSTER)
     require(r["record_type"]=="QTR_C90_CHAD_RECOVERY/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False,"recovery scope")
     return r["classes"].get(f"{a}/class-{k:03d}")
+FALLBACK_ROSTER=RECOVERY_ROSTER.with_name("CHAD-UNSTARTED-20261221.json")
+FALLBACK_SHA="66e2a691b5133e7d9c65fc4591b748723cd7774c0f0a7fe89595f4c95f393dc4"
 def provider_batch(a,k,i):
+    require(sha(FALLBACK_ROSTER)==FALLBACK_SHA,"fallback authority drift")
+    if f"{a}/class-{k:03d}" in read(FALLBACK_ROSTER)["classes"]:return False
     r=recovery_entry(a,k)
     if r is not None:return str(i) in r["retained_receipts"]
     return (a,k) in COLAB_PAIRS

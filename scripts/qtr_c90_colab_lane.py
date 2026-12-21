@@ -24,6 +24,8 @@ TRANSPORT=("scripts/qtr_c90_compact_batch.py","scripts/qtr_c90_external_executio
  "scripts/qtr_c90_selector_batches.py","execution/external/QTR-C90-EXACT-DECODER-001/COMPACT.json",
  "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261204.json",
  "execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json",
+ "execution/external/QTR-C90-EXACT-DECODER-001/CHAD-RECOVERY-20261210.json",
+ "execution/external/QTR-C90-EXACT-DECODER-001/CHAD-UNSTARTED-20261221.json",
  "reference/qtr_c90_native_eval_compact_refs_candidate.cpp",
  "evidence/QTR-C90-COMPACT-CLASS1-BATCH000-DIFFERENTIAL-001.json")
 def check(ok,msg):c.check(ok,msg)
