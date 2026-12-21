@@ -174,11 +174,22 @@ def recovery_roster():
 CHAD_RECOVERY=recovery_roster()
 def recovery_entry(a,k):
     return CHAD_RECOVERY.get(f"{a}/class-{k:03d}")
+FALLBACK_PATH=CHAD_RECOVERY_PATH.with_name("CHAD-UNSTARTED-20261221.json")
+FALLBACK_SHA="66e2a691b5133e7d9c65fc4591b748723cd7774c0f0a7fe89595f4c95f393dc4"
+def fallback_roster():
+    assert h(FALLBACK_PATH)==FALLBACK_SHA,"fallback authority drift"
+    r=json.loads(FALLBACK_PATH.read_text())
+    assert r["record_type"]=="QTR_C90_CHAD_UNSTARTED_FALLBACK/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False
+    return frozenset(r["classes"])
+CHAD_FALLBACK=fallback_roster()
+def fallback_entry(a,k):
+    return f"{a}/class-{k:03d}" in CHAD_FALLBACK
 def local_eligible(a,k):
-    return (a,k) not in COLAB_LANES or recovery_entry(a,k) is not None
+    return (a,k) not in COLAB_LANES or recovery_entry(a,k) is not None or fallback_entry(a,k)
 def class_provenance(a,k,batch=None):
     # Class-level default remains the historical provider partition; use
     # explicit batch identity for transferred classes and protected receipts.
+    if fallback_entry(a,k):return "CHAD_LOCAL_OS_ONLY"
     row=recovery_entry(a,k)
     if row is not None and batch is not None:
         assert type(batch) is int and 0<=batch<22

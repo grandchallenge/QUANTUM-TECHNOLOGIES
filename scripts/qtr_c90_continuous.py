@@ -21,7 +21,7 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 # PR164 hybrid runner receipts remain replayable after the protected
 # AGENTS continuity adoption. No evaluator, selector, or resource change.
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
-LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53","5aeee674c022bb24ff9c846aa1370d2b1c1e76be")
+LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53","5aeee674c022bb24ff9c846aa1370d2b1c1e76be","5ca1f5c7ecc77dfac218302d840ab74697e4eabd")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
@@ -497,6 +497,9 @@ class Supervisor:
         check(names<=set(b.COLAB_LANES.values()),"unallocated external QTR session present")
         check(b.local_eligible(a,k),"local work overlaps provider allocation")
         folder=self.root/a/f"class-{k:03d}";folder.parent.mkdir(mode=0o700,exist_ok=True)
+        if b.fallback_entry(a,k):
+            check(b.COLAB_LANES[a,k] not in names,"fallback provider still active")
+            check(not any(folder.glob("provider-attempt-*")) and not any(folder.glob("batch-*.verified.json")),"unexpected provider custody in fresh fallback")
         if b.recovery_entry(a,k) is not None:
             check(b.COLAB_LANES[a,k] not in names,"transferred provider still active")
             b.recovery_custody(folder,a,k)

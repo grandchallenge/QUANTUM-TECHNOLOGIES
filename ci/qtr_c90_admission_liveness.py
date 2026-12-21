@@ -74,7 +74,11 @@ def recovery_entry(a,k):
     r=read(RECOVERY_ROSTER)
     require(r["record_type"]=="QTR_C90_CHAD_RECOVERY/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False,"recovery scope")
     return r["classes"].get(f"{a}/class-{k:03d}")
+FALLBACK_ROSTER=RECOVERY_ROSTER.with_name("CHAD-UNSTARTED-20261221.json")
+FALLBACK_SHA="66e2a691b5133e7d9c65fc4591b748723cd7774c0f0a7fe89595f4c95f393dc4"
 def provider_batch(a,k,i):
+    require(sha(FALLBACK_ROSTER)==FALLBACK_SHA,"fallback authority drift")
+    if f"{a}/class-{k:03d}" in read(FALLBACK_ROSTER)["classes"]:return False
     r=recovery_entry(a,k)
     if r is not None:return str(i) in r["retained_receipts"]
     return (a,k) in COLAB_PAIRS
