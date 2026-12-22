@@ -175,15 +175,27 @@ CHAD_RECOVERY=recovery_roster()
 def recovery_entry(a,k):
     return CHAD_RECOVERY.get(f"{a}/class-{k:03d}")
 FALLBACK_PATH=CHAD_RECOVERY_PATH.with_name("CHAD-UNSTARTED-20261221.json")
-FALLBACK_SHA="66e2a691b5133e7d9c65fc4591b748723cd7774c0f0a7fe89595f4c95f393dc4"
+FALLBACK_SHA="08aa95b1baedc3aacd5a32152de32a1d60747cecc5e8310c1aa3e7ceb9e224bc"
 def fallback_roster():
     assert h(FALLBACK_PATH)==FALLBACK_SHA,"fallback authority drift"
     r=json.loads(FALLBACK_PATH.read_text())
     assert r["record_type"]=="QTR_C90_CHAD_UNSTARTED_FALLBACK/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False
-    return frozenset(r["classes"])
-CHAD_FALLBACK=fallback_roster()
+    return frozenset(r["classes"]),r.get("historical",{})
+CHAD_FALLBACK,CHAD_FALLBACK_HISTORY=fallback_roster()
 def fallback_entry(a,k):
     return f"{a}/class-{k:03d}" in CHAD_FALLBACK
+def historical_fallback(a,k):
+    return CHAD_FALLBACK_HISTORY.get(f"{a}/class-{k:03d}")
+def fallback_custody(folder,a,k):
+    row=historical_fallback(a,k)
+    def check(ok,msg):
+        if not ok:raise ValueError(msg)
+    check(not list(folder.glob("batch-*.verified.json")),"unexpected provider receipt in fallback")
+    files={str(x.relative_to(folder)):h(x) for d in folder.glob("provider-attempt-*") for x in d.rglob("*") if x.is_file() and not x.is_symlink()}
+    check(files==(row["files"] if row else {}),"fallback provider history changed")
+    if row:
+        blocked=folder/"blocked.json"
+        check((h(blocked) if blocked.is_file() else None)==row["blocked_sha256"],"fallback quarantine drift")
 def local_eligible(a,k):
     return (a,k) not in COLAB_LANES or recovery_entry(a,k) is not None or fallback_entry(a,k)
 def class_provenance(a,k,batch=None):
