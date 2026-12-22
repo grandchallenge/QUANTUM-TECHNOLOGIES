@@ -11,7 +11,8 @@ class AdmissionLivenessTest(unittest.TestCase):
             self.assertEqual(len(row["retained_receipts"]),8)
             self.assertEqual(sum(m.provider_batch(a,k,i) for i in range(22)),8)
         self.assertFalse(m.provider_batch("soft_tropical_base_2",53,0))
-        self.assertTrue(m.provider_batch("soft_tropical_base_2",200,0))
+        self.assertFalse(m.provider_batch("soft_tropical_base_2",200,0))
+        self.assertFalse(m.provider_batch("soft_tropical_base_2",107,0))
         self.assertFalse(m.provider_batch("sum_product_bsc_p_0_1",200,0))
     def test_pending_excludes_protected_admission(self):
         with tempfile.TemporaryDirectory() as d:

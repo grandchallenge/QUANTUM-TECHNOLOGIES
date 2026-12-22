@@ -25,8 +25,9 @@ class ContinuousTests(unittest.TestCase):
                 self.assertIsNone(lane.next_class(index,a,root))
             self.assertEqual(len(s.priority(index,set(),set())),26)
             self.assertEqual(len(s.priority(index,set(),{items[0]["work_unit_id"]})),25)
-        self.assertFalse(s.b.local_eligible("min_plus_hamming",200))
-        self.assertEqual(s.b.class_provenance("min_plus_hamming",200,0),"COLAB_PROVIDER_CUSTODY")
+        self.assertTrue(s.b.local_eligible("min_plus_hamming",200))
+        self.assertTrue(s.b.local_eligible("min_plus_hamming",109))
+        self.assertEqual(s.b.class_provenance("min_plus_hamming",200,0),"CHAD_LOCAL_OS_ONLY")
     def test_recovery_history_drift(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as td:
