@@ -24,7 +24,7 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
 LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53","5aeee674c022bb24ff9c846aa1370d2b1c1e76be","5ca1f5c7ecc77dfac218302d840ab74697e4eabd","66f90b136a17376aab5579ec0d98d0248cb2f996")
 
-LEGACY_PINS += ("5aeee674c022bb24ff9c846aa1370d2b1c1e76be",)
+LEGACY_PINS += ("5aeee674c022bb24ff9c846aa1370d2b1c1e76be","c0afc81c48e8ac5ccc3cab5b9571a22dea452104")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
@@ -400,7 +400,7 @@ class Supervisor:
         check(c.digest(pre)==lease["provider_readback_sha256"] and all(
               f"[{name}] {provider} |" in p.read_text() for p in (pre,post)),"owned provider readback")
         return rows,receipt
-    def verified_batch(self,a,k,folder,i,e):
+    def verified_batch(self,a,k,folder,i,e,*,recover_missing=False):
         sel=folder/e["selector_file"]
         j=dict(algebra=a,logical_class=k,batch=i,count=e["count"],selectors_sha256=e["selector_sha256"])
         exact_scope(j,a,k,i,sel)
@@ -416,7 +416,17 @@ class Supervisor:
             binding=c.read(out/"binding.json")
             check(binding["protected_head"] in (*LEGACY_PINS,self.head) and binding["attempt"]==int(out.name[-1]) and
                   binding["retained_candidate_sha256"]==expected,"batch protected identity")
-            rows=out/"rows.jsonl";receipt=out/"candidate.json";candidate=c.read(receipt)
+            rows=out/"rows.jsonl";receipt=out/"candidate.json"
+            check(expected is None or expected==r["rows_sha256"],"retained candidate replay mismatch")
+            if recover_missing and not os.path.lexists(receipt):
+                # A durable runtime can precede candidate publication. Reuse
+                # the exact normal finalizer, never synthesize runtime evidence.
+                # A partial receipt or linked input remains a custody blocker.
+                check(not os.path.lexists(receipt.with_name(receipt.name+".partial")),
+                      "interrupted candidate partial requires custody reconciliation")
+                sh=self.census(a,k)
+                self.candidate(out,j,sel,r,sh)
+            candidate=c.read(receipt)
             check(candidate["record_type"]=="QTR_C90_CONTINUOUS_LOCAL_CANDIDATE/1" and
                   candidate["runtime_sha256"]==c.digest(out/"runtime.json") and
                   all(candidate[x]==v for x,v in r.items() if x!="record_type"),"candidate receipt drift")
@@ -624,7 +634,8 @@ class Supervisor:
                 b.recovery_custody(folder,a,k)
                 if b.fallback_entry(a,k):b.fallback_custody(folder,a,k)
                 for i in range(first,last+1):
-                    self.verified_batch(a,k,folder,i,m["entries"][i])
+                    self.verified_batch(a,k,folder,i,m["entries"][i],
+                                        recover_missing=(record is state["active"]))
                 self.census(a,k)
         check(local.live(c.ROOT)==observed,"protected main moved during lifecycle recovery")
         self.checkpoint()
