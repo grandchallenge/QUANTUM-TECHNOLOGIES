@@ -173,6 +173,20 @@ class ContinuousTests(unittest.TestCase):
                 self.assertEqual(receipt.read_bytes(),before)
                 census.assert_called_once()
 
+    def test_successor_revalidates_only_settled_predecessor(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            x=s.Supervisor.__new__(s.Supervisor);x.root=pathlib.Path(td)
+            x.head="a"*40;x.remote="b"*40;x.source=x.root/"frozen"
+            scope={"scope":"c0afc81c48e8ac5ccc3cab5b9571a22dea452104:soft_tropical_base_2/class-145:batches-016-019"}
+            folder=x.root/"soft_tropical_base_2"/"class-145";folder.mkdir(parents=True)
+            (folder/"manifest.json").write_text(json.dumps({"entries":[{} for _ in range(22)]}))
+            with patch.object(s.sp,"check_output",return_value="No active sessions found on server"),patch.object(x,"refresh"),patch.object(x,"inventory"),patch.object(s.c,"frozen_inputs"),patch.object(s.b,"recovery_custody"),patch.object(x,"verified_batch") as batch,patch.object(x,"census"),patch.object(x,"checkpoint"),patch.object(s.local,"live",return_value=x.remote):
+                with self.assertRaises(s.LifecycleBlocked):
+                    x.verify_lifecycle_recovery({"last":None,"active":scope})
+                self.assertTrue(x.verify_lifecycle_recovery({"last":scope,"active":None}))
+                self.assertEqual([c.args[3] for c in batch.call_args_list],list(range(16,20)))
+                self.assertTrue(all(not c.kwargs["recover_missing"] for c in batch.call_args_list))
     def test_resume_refuses_provider_and_stale_source(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as td:

@@ -617,7 +617,12 @@ class Supervisor:
         for record in (state["last"],state["active"]):
             if record is None:continue
             match=re.fullmatch(r"([0-9a-f]{40}):([a-z0-9_]+)/class-([0-9]{3}):(class-completion|batches-([0-9]{3})-([0-9]{3}))",record["scope"])
-            if match is None or match[1]!=self.head:
+            # A deliberately drained predecessor may leave only a settled
+            # last scope. Revalidate that exact scope before opening the new
+            # deployment; never accept a predecessor's unresolved active token.
+            predecessor="c0afc81c48e8ac5ccc3cab5b9571a22dea452104"
+            if match is None or (match[1]!=self.head and not (
+                match[1]==predecessor and record is state["last"] and state["active"] is None)):
                 raise LifecycleBlocked("accepted scope is not bound to current deployment")
             a,k=match[2],int(match[3])
             if a not in b.GRAPHS or not 0<=k<256:
