@@ -134,6 +134,30 @@ class AdmissionLivenessTest(unittest.TestCase):
                 self.assertFalse(x.lifecycle.status()["closed"])
                 self.assertFalse(x.intent.exists())
                 self.assertEqual(x.lifecycle.status()["last"]["token"],token)
+    def test_unpublished_timeout_reopens_only_after_complete_census(self):
+        with tempfile.TemporaryDirectory() as td:
+            x=m.Controller.__new__(m.Controller);x.root=P(td);x.state=x.root
+            x.lifecycle=m.Fence(x.root,"admission");x.active=x.root/"active.json";x.intent=x.root/"intent.json"
+            f=x.root/m.ALG/"class-006"/"completion.json";f.parent.mkdir(parents=True);f.write_text("candidate")
+            base="a"*40;head="b"*40;scope={"base":base,"selection":[{"algebra":m.ALG,"logical_class":6,"sha256":m.sha(f)}]}
+            token=x.lifecycle.begin(json.dumps(scope,sort_keys=True));x.lifecycle.drain(1);m.atomic(x.intent,scope)
+            with patch.object(x,"live",return_value=head),patch.object(m,"load_index",return_value={"entries":[]}),patch.object(m,"git",return_value="") as git,patch.object(m,"gh",return_value=b"[]") as gh,patch.object(m,"open_admissions",return_value=[]) as prs:
+                for bad in ("branch","pr","open","hash","transport"):
+                    git.return_value="existing" if bad=="branch" else ""
+                    gh.return_value=b'[{"number":7}]' if bad=="pr" else b"[]"
+                    prs.return_value=[{"number":8}] if bad=="open" else []
+                    if bad=="hash":f.write_text("changed")
+                    if bad=="transport":gh.side_effect=m.sp.TimeoutExpired("gh",90)
+                    with self.assertRaises((ValueError,m.sp.TimeoutExpired)):
+                        x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                    self.assertEqual(x.lifecycle.status()["active"]["token"],token)
+                    self.assertEqual(m.read(x.intent),scope)
+                    f.write_text("candidate");gh.side_effect=None
+                x.lifecycle.reopen(1,x.verify_lifecycle_recovery)
+                self.assertFalse(x.lifecycle.status()["closed"]);self.assertEqual(m.read(x.intent),scope)
+                with patch.object(m,"pending",return_value=[(1,m.ALG,6,f)]),patch.object(x,"reconcile",return_value=False),patch.object(x,"publish") as publish:
+                    x.cycle();publish.assert_called_once_with(head,{"entries":[]},[(1,m.ALG,6,f)])
+
     def test_recovery_scope_admits_only_exact_residual_batches(self):
         scope=m.read(m.ROOT/'execution/external/QTR-C90-EXACT-DECODER-001/RESIDUAL-20261206.json')
         sha='0bd0858c43371c655566e152ffcbee919f9b7b7a35824dd3717e981e1188bf8f'

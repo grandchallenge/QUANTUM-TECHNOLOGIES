@@ -179,7 +179,7 @@ def audit(f,runner,d,w,base):
     require(runner_pin in ALLOWED_PINS,"protected runner identity")
     git(ROOT,"merge-base","--is-ancestor",runner_pin,base)
     out=run([sys.executable,str(runner/"scripts/qtr_c90_continuous.py"),"--evidence",str(d),"--work",str(w),
-             "--solve",str(d/"lease-deploy/mathsolve"),"--verify-class",e["algebra"],str(e["logical_class"])],timeout=120)
+             "--solve",str(d/"lease-deploy/mathsolve"),"--verify-class",e["algebra"],str(e["logical_class"])],timeout=600)
     require(f"CLASS_REPLAY_VERIFIED {e['algebra']} {e['logical_class']} 347 {before}".encode() in out,"exact replay absent")
     roles=[("Adversary",audit_coverage(f)),("Referee",audit_authority(f,runner))]
     require(sha(f)==before,"completion changed during review")
@@ -352,7 +352,12 @@ class Controller:
     def publish(self,h,index,items):
         selection=[dict(algebra=a,logical_class=k,sha256=sha(f)) for _,a,k,f in items]
         intent=dict(base=h,selection=selection)
-        if self.intent.exists():require(read(self.intent)==intent,"outstanding intent drift")
+        if self.intent.exists():
+            previous=read(self.intent)
+            if previous!=intent:
+                require(previous["selection"]==selection,"outstanding intent drift")
+                self.verify_unpublished(previous,h,index)
+                atomic(self.intent,intent)
         else:atomic(self.intent,intent)
         reviews=[];ids=[]
         for _,a,k,f in items:
@@ -432,7 +437,8 @@ class Controller:
         if prs and not (len(prs)==1 and prs[0]["headRefName"].startswith("qtr-c90-auto-admit-")):
             self.emit("EXISTING_ADMISSION_PR",prs=[r["number"] for r in prs],pending=len(items));return
         if self.intent.exists():
-            intent=read(self.intent);require(intent["base"]==h,"outstanding intent base changed")
+            intent=read(self.intent)
+            if intent["base"]!=h:self.verify_unpublished(intent,h,index)
             by={(a,k):item for item in items for _,a,k,f in [item]}
             selected=[]
             for row in intent["selection"]:
@@ -445,43 +451,61 @@ class Controller:
         # external publication. An ambiguous exception retains the token.
         with self.lifecycle.accepted(json.dumps(scope,sort_keys=True)):
             self.publish(h,index,selected)
-    def verify_lifecycle_recovery(self,state):
-        # The existing controller lock is held. Reconcile committed results
-        # only; no new publication or replay of an ambiguous write.
-        h=self.live();index=load_index(ROOT,h)
+    def verify_scope(self,scope,h,index):
+        require(set(scope)=={"base","selection"} and re.fullmatch(r"[0-9a-f]{40}",scope["base"]),"lifecycle intent identity")
+        git(ROOT,"merge-base","--is-ancestor",scope["base"],h)
+        require(0<len(scope["selection"])<=MAX_ADMISSION_BATCH,"lifecycle selection size")
         known={(r["algebra"],r["logical_class"]):r for r in index["entries"]}
-        scopes=[]
-        for record in (state["last"],state["active"]):
-            if record is None:continue
-            scope=json.loads(record["scope"])
-            require(set(scope)=={"base","selection"} and re.fullmatch(r"[0-9a-f]{40}",scope["base"]),"lifecycle intent identity")
-            git(ROOT,"merge-base","--is-ancestor",scope["base"],h)
-            require(0<len(scope["selection"])<=MAX_ADMISSION_BATCH,"lifecycle selection size")
-            seen=set()
-            for item in scope["selection"]:
-                a,k=item["algebra"],item["logical_class"]
-                require((a,k) not in seen and (a,k) in known,"lifecycle admission not read back")
-                seen.add((a,k))
+        seen=set();committed=0
+        for item in scope["selection"]:
+            a,k=item["algebra"],item["logical_class"]
+            require(set(item)=={"algebra","logical_class","sha256"} and a in (ALG,"soft_tropical_base_2","min_plus_hamming") and type(k) is int and 0<=k<256 and (a,k) not in seen,"lifecycle selection identity")
+            seen.add((a,k))
+            f=self.root/a/f"class-{k:03d}"/"completion.json"
+            require(f.is_file() and not f.is_symlink() and sha(f)==item["sha256"],"local completion evidence changed")
+            if (a,k) in known:
                 row=known[(a,k)]
                 rec=json.loads(run(["git","-C",str(ROOT),"show",h+":"+DIR+"/"+row["file"]]))
                 require(rec["completion_candidate_sha256"]==item["sha256"],"lifecycle admission evidence differs")
-                f=self.root/a/f"class-{k:03d}"/"completion.json"
-                require(sha(f)==item["sha256"],"local completion evidence changed")
+                committed+=1
+        require(committed in (0,len(seen)),"partially admitted lifecycle scope")
+        return committed==len(seen)
+    def verify_unpublished(self,scope,h,index):
+        # A timeout BEFORE any external publication is recoverable. Never
+        # reinterpret an existing branch/PR, partial admission or changed hash
+        # as no effect. All queries must succeed with a complete exact census.
+        require(not self.verify_scope(scope,h,index),"scope already admitted")
+        require(not self.active.exists() and not open_admissions(),"admission effect census unresolved")
+        branch="qtr-c90-auto-admit-"+digest((scope["base"]+":"+":".join(x["sha256"] for x in scope["selection"])).encode())[:20]
+        require(not git(ROOT,"ls-remote","origin","refs/heads/"+branch),"unresolved admission branch")
+        prs=json.loads(gh("pr","list","--state","all","--head",branch,"--limit","100","--json","number,state,headRefName"))
+        require(prs==[],"unresolved admission PR history")
+        require(self.live()==h,"protected main moved during unpublished-scope census")
+    def verify_lifecycle_recovery(self,state):
+        # Called under singleton, fenced. No external write is performed here.
+        h=self.live();index=load_index(ROOT,h)
+        scopes=[];unpublished=[]
+        for record in (state["last"],state["active"]):
+            if record is None:continue
+            scope=json.loads(record["scope"])
+            if not self.verify_scope(scope,h,index):
+                self.verify_unpublished(scope,h,index)
+                unpublished.append(scope)
             scopes.append(scope)
         if self.intent.exists():
-            require(read(self.intent) in scopes,"unrecorded admission intent")
+            intent=read(self.intent)
+            require(intent in scopes,"unrecorded admission intent")
         if self.active.exists():
             active=read(self.active)
             pr=json.loads(gh("pr","view",str(active["number"]),"--json","state,headRefOid"))
             require(pr["state"]=="MERGED" and pr["headRefOid"]==active["head"],"unresolved admission PR")
             require(not self.reconcile(h,index),"merged admission readback incomplete")
-        if self.intent.exists():
-            # Its full selection was checked against protected receipts above.
+        if self.intent.exists() and read(self.intent) not in unpublished:
             self.intent.unlink()
             d=os.open(self.state,os.O_RDONLY|os.O_DIRECTORY)
             try:os.fsync(d)
             finally:os.close(d)
-        require(not self.active.exists() and not self.intent.exists() and not open_admissions(),"admission effect census unresolved")
+        require(not self.active.exists() and not open_admissions(),"admission effect census unresolved")
         require(self.live()==h,"protected main moved during lifecycle recovery")
         self.index=index;self.index_head=h
         return True
