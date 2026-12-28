@@ -4,6 +4,28 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import qtr_c90_continuous as s
 import qtr_c90_live_dashboard as dash
 class ContinuousTests(unittest.TestCase):
+    def test_refresh_publishes_coherent_inventory_before_full_scan(self):
+        from unittest.mock import patch
+        from threading import RLock
+        with tempfile.TemporaryDirectory() as td:
+            x=s.Supervisor.__new__(s.Supervisor);x.root=pathlib.Path(td)
+            x.head=x.anchor="a"*40;x.remote="b"*40;x.mutex=RLock()
+            x.status=dict(admitted=619,remaining_classes=149,awaiting_admission=1,blocked_classes=1,protected_head=x.remote)
+            a="min_plus_hamming";h="c"*40
+            names=[dict(algebra=a,logical_class=k,work_unit_id=s.key(a,k)) for k in range(108,256)]
+            index=dict(admitted=620,remaining=148,total=768,work_units=names)
+            for k in (106,108,109):
+                folder=x.root/a/f"class-{k:03d}";folder.mkdir(parents=True)
+                (folder/("completion.json" if k!=109 else "chad-recovery-failed.json")).write_text("{}")
+            def plan(out,head):out.write_text(json.dumps(index))
+            with patch.object(s.local,"live",return_value=h),patch.object(s.local,"fetch_live",return_value=h),patch.object(s.local,"git",return_value=b""),patch.object(s.local,"show",return_value=b'{"entries":[]}'),patch.object(s.b,"campaign_plan",side_effect=plan):
+                x.refresh()
+            self.assertEqual(x.status,dict(admitted=620,remaining_classes=148,awaiting_admission=1,blocked_classes=1,protected_head=h))
+            with self.assertRaisesRegex(ValueError,"protected inventory partition"):
+                x.inventory_counts(dict(index,remaining=149))
+            with self.assertRaisesRegex(ValueError,"protected inventory partition"):
+                x.inventory_counts(dict(index,work_units=names+[names[0]]))
+
     def test_chad_recovery_partition(self):
         import qtr_c90_colab_lane as lane
         self.assertEqual(len(s.b.CHAD_RECOVERY),26)

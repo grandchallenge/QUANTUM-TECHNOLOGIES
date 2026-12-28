@@ -24,7 +24,7 @@ LEGACY_PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
 PRE_REBIND_HYBRID_PIN="81e199880c35494fe9f8a00b3c51b3615faf3e7a"
 LEGACY_PINS=(LEGACY_PIN,"2f78b78936bd5f97f4239ce947d26075777d56e7",PRE_REBIND_HYBRID_PIN,"8a31d7d543e42f3bf326329963daa4ebdef559df","07c143c945124dab4fee71d2121c5c86d470099b","46f1ed67bc4160731f849217cc7161b41d7a47d7","ee99add5f450223cdc4dc6002f5d4d01bd805cdb","7bdb33e1aa8a23f83d2d3dcb618c1fbec3aa15df","702129fec8c1e04ab219aeab378787a2d20760af","564bb030ad63a9d1c7efbd34ae6d044b09514881","422716942dde015abb31caf2c278cc802031d38f","8865bd1311c8694ce419ccdaa7db0d7442b61f09","8cde729e9a928de3384de18119d138977f2b4c53","5aeee674c022bb24ff9c846aa1370d2b1c1e76be","5ca1f5c7ecc77dfac218302d840ab74697e4eabd","66f90b136a17376aab5579ec0d98d0248cb2f996")
 
-LEGACY_PINS += ("5aeee674c022bb24ff9c846aa1370d2b1c1e76be","c0afc81c48e8ac5ccc3cab5b9571a22dea452104")
+LEGACY_PINS += ("5aeee674c022bb24ff9c846aa1370d2b1c1e76be","c0afc81c48e8ac5ccc3cab5b9571a22dea452104","fce0a73b0300805dfa8dd2e137aebb067f9db395")
 
 def provider_closure_compatible(head, provider_head):
     # Provider leases were issued under the exact hybrid execution closure.
@@ -120,7 +120,7 @@ class Supervisor:
         self.workers=workers;self.mutex=RLock();self.lane=thread_local();self.lanes={}
         self.status={"record_type":"QTR_C90_LIVE_STATUS/1","run_id":self.runid,
                      "phase":"STARTING","class_id":None,"batch":None,"class_verified":0,
-                     "batch_provisional":0,"workers":0,"requested_workers":workers,"admitted":4,"awaiting_admission":0,
+                     "batch_provisional":0,"workers":0,"requested_workers":workers,"admitted":4,"remaining_classes":764,"awaiting_admission":0,
                      "blocked_classes":0,"verified_new_rows":0,"runtime_seconds":0,
                      "quality_exposed":False,"independent_execution_attested":False}
         try:
@@ -148,6 +148,7 @@ class Supervisor:
                            physical_free_bytes=shutil.disk_usage("/mnt/c").free,
                            worker_cap_bytes=c.CAP,host_reserve_bytes=c.RESERVE)
         self.status["provider_lanes"]=[c.read(p) for p in sorted(self.root.glob("colab-lane-*.json"))]
+        check(self.status["admitted"]+self.status["remaining_classes"]==768,"live status inventory partition")
         atomic(self.root/"status.json",self.status)
         msg="QTR "+json.dumps({k:v for k,v in self.status.items() if k not in ("record_type","run_id")},sort_keys=True)
         print(msg,flush=True)
@@ -191,10 +192,12 @@ class Supervisor:
                 (dest/name).write_bytes(local.show(c.ROOT,h,"evidence/c90-continuous-admissions/"+name))
             orig=b.CONTINUOUS_INDEX;b.CONTINUOUS_INDEX=p
             try:
-                out=t/"pending.json";b.campaign_plan(out,h);self.index=c.read(out)
+                out=t/"pending.json";b.campaign_plan(out,h);index=c.read(out)
             finally:b.CONTINUOUS_INDEX=orig
-        self.remote=h;self.status["admitted"]=self.index["admitted"]
-        self.status["protected_head"]=h
+        # Publish both sides of the partition and pending subsets from the same index.
+        counts=self.inventory_counts(index)
+        self.index=index;self.remote=h
+        self.status.update(protected_head=h,**counts)
     @serialized
     def census(self,a,k):
         sh=local.fetch_live(self.solve)
@@ -589,6 +592,23 @@ class Supervisor:
                     self.checkpoint()
                 i+=n
         self.complete(a,k,folder,m,self.census(a,k))
+    def inventory_counts(self,index,complete=None,blocked=None):
+        pending={x["work_unit_id"] for x in index["work_units"]}
+        check(len(pending)==len(index["work_units"])==index["remaining"]
+              and index["admitted"]+len(pending)==index["total"]==768,
+              "protected inventory partition")
+        if complete is None or blocked is None:
+            complete=set();blocked=set()
+            for x in index["work_units"]:
+                a,k=x["algebra"],x["logical_class"]
+                name=x["work_unit_id"];folder=self.root/a/f"class-{k:03d}"
+                if (folder/"completion.json").is_file():complete.add(name)
+                if ((folder/"blocked.json").is_file() and b.recovery_entry(a,k) is None and not b.historical_fallback(a,k)
+                    or (folder/"chad-recovery-failed.json").is_file()):
+                    blocked.add(name)
+        return dict(admitted=index["admitted"],remaining_classes=len(pending),
+                    awaiting_admission=len(complete & pending),blocked_classes=len(blocked & pending))
+    @serialized
     def inventory(self):
         complete=set();blocked=set();durable=0;seconds=0;provider_rows=0
         for a in b.GRAPHS:
@@ -602,9 +622,8 @@ class Supervisor:
                     if (a,int(folder.name.split("-")[1])) in b.COLAB_LANES:provider_rows+=c.read(p)["count"]
                 for p in folder.glob("batch-*/attempt-*/candidate.json"):
                     r=c.read(p);durable+=r["count"];seconds+=r["finished_epoch"]-r["started_epoch"]
-        pending={x["work_unit_id"] for x in self.index["work_units"]}
-        self.status.update(awaiting_admission=len(complete & pending),blocked_classes=len(blocked & pending),
-                           durable_local_rows=durable,durable_provider_rows=provider_rows,durable_runtime_seconds=seconds,remaining_classes=len(pending))
+        self.status.update(**self.inventory_counts(self.index,complete,blocked),
+                           durable_local_rows=durable,durable_provider_rows=provider_rows,durable_runtime_seconds=seconds)
         return complete,blocked
     def verify_lifecycle_recovery(self,state):
         # Invoked under all existing singleton locks, with admission fenced.
@@ -620,9 +639,9 @@ class Supervisor:
             # A deliberately drained predecessor may leave only a settled
             # last scope. Revalidate that exact scope before opening the new
             # deployment; never accept a predecessor's unresolved active token.
-            predecessor="c0afc81c48e8ac5ccc3cab5b9571a22dea452104"
+            predecessors=("c0afc81c48e8ac5ccc3cab5b9571a22dea452104","fce0a73b0300805dfa8dd2e137aebb067f9db395")
             if match is None or (match[1]!=self.head and not (
-                match[1]==predecessor and record is state["last"] and state["active"] is None)):
+                match[1] in predecessors and record is state["last"] and state["active"] is None)):
                 raise LifecycleBlocked("accepted scope is not bound to current deployment")
             a,k=match[2],int(match[3])
             if a not in b.GRAPHS or not 0<=k<256:
