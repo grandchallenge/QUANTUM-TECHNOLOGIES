@@ -4,6 +4,8 @@ import argparse, fcntl, hashlib, json, os, pathlib as p, re, subprocess as sp, s
 from datetime import datetime,timezone
 ROOT=p.Path(__file__).resolve().parents[1]
 REPO="grandchallenge/QUANTUM-TECHNOLOGIES"
+sys.path.insert(0,str(ROOT/"scripts"))
+from qtr_c90_lifecycle import Fence, DrainRequested, LifecycleBlocked
 INDEX="evidence/QTR-C90-CONTINUOUS-ADMISSIONS-001.json"
 DIR="evidence/c90-continuous-admissions"
 PIN="2b7e687d0111a15709d3b35195d9399acf912d8a"
@@ -20,8 +22,15 @@ THROUGHPUT_PIN="564bb030ad63a9d1c7efbd34ae6d044b09514881"
 RECOVERY_PIN="422716942dde015abb31caf2c278cc802031d38f"
 MAX_ADMISSION_BATCH=8
 ENDPOINT_RELEASE_PIN="3ce3c7f45c3fb076f4ea09cc8eac76156e3cc9c2"
-DEPLOYMENT_PIN="8865bd1311c8694ce419ccdaa7db0d7442b61f09"
-ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,DEPLOYMENT_PIN)
+PRIOR_DEPLOYMENT_PIN="8865bd1311c8694ce419ccdaa7db0d7442b61f09"
+CHAD_RECOVERY_PIN="8cde729e9a928de3384de18119d138977f2b4c53"
+FOUR_WORKER_PIN="5aeee674c022bb24ff9c846aa1370d2b1c1e76be"
+PRE_FALLBACK_PIN="5ca1f5c7ecc77dfac218302d840ab74697e4eabd"
+FALLBACK_DEPLOYMENT_PIN="66f90b136a17376aab5579ec0d98d0248cb2f996"
+RECEIPT_PREDECESSOR_PIN="c0afc81c48e8ac5ccc3cab5b9571a22dea452104"
+STATUS_PREDECESSOR_PIN="fce0a73b0300805dfa8dd2e137aebb067f9db395"
+DEPLOYMENT_PIN="c02b73223b01313b3c7e9fe933f8f9edf8a85b49"
+ALLOWED_PINS=(PIN,PARALLEL_PIN,HYBRID_PIN,REBIND_PIN,ROLLING_PIN,WIDTH4_PIN,SATURATION_PIN,REFUSAL_PIN,RESIDUAL_PIN,STAGING_PIN,THROUGHPUT_PIN,RECOVERY_PIN,ENDPOINT_RELEASE_PIN,PRIOR_DEPLOYMENT_PIN,CHAD_RECOVERY_PIN,FOUR_WORKER_PIN,PRE_FALLBACK_PIN,FALLBACK_DEPLOYMENT_PIN,RECEIPT_PREDECESSOR_PIN,STATUS_PREDECESSOR_PIN,DEPLOYMENT_PIN)
 ALG="sum_product_bsc_p_0_1"
 COLAB_PAIRS={(a,k) for a in ("soft_tropical_base_2","min_plus_hamming") for k in range(2,256)}
 def require(ok,msg):
@@ -40,6 +49,9 @@ def atomic(path,obj):
         with os.fdopen(fd,"w") as f:
             json.dump(obj,f,sort_keys=True);f.write("\n");f.flush();os.fsync(f.fileno())
         os.replace(name,path)
+        d=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(d)
+        finally:os.close(d)
     finally:p.Path(name).unlink(missing_ok=True)
 def pending(index,workspace):
     admitted={(e["algebra"],e["logical_class"]) for e in index["entries"]}
@@ -64,13 +76,30 @@ def residual_admission_lease(lease):
     entry=read(scope)["classes"].get(lease.get("work_unit_id"))
     return entry is not None and lease["attempt"]==entry.get("additional_attempt",3) and lease["batch"] in entry["missing_batches"]
 
+RECOVERY_ROSTER=ROOT/"execution/external/QTR-C90-EXACT-DECODER-001/CHAD-RECOVERY-20261210.json"
+RECOVERY_SHA="8e4dc487797c20e7925bd51bc24fcbb0502b35aa9637a4e57aa0f849ce8f209a"
+def recovery_entry(a,k):
+    require(sha(RECOVERY_ROSTER)==RECOVERY_SHA,"recovery authority drift")
+    r=read(RECOVERY_ROSTER)
+    require(r["record_type"]=="QTR_C90_CHAD_RECOVERY/1" and r["provider_attempt_reset"] is False and r["quality_exposed"] is False,"recovery scope")
+    return r["classes"].get(f"{a}/class-{k:03d}")
+FALLBACK_ROSTER=RECOVERY_ROSTER.with_name("CHAD-UNSTARTED-20261221.json")
+FALLBACK_SHA="08aa95b1baedc3aacd5a32152de32a1d60747cecc5e8310c1aa3e7ceb9e224bc"
+def provider_batch(a,k,i):
+    require(sha(FALLBACK_ROSTER)==FALLBACK_SHA,"fallback authority drift")
+    if f"{a}/class-{k:03d}" in read(FALLBACK_ROSTER)["classes"]:return False
+    r=recovery_entry(a,k)
+    if r is not None:return str(i) in r["retained_receipts"]
+    return (a,k) in COLAB_PAIRS
+
 def audit_coverage(f):
     """Adversary: exact roster, no duplicate selectors/receipts, reconstruct join."""
     e=read(f);folder=f.parent;entries=e["batch_evidence"]
     require([b["batch"] for b in entries]==list(range(22)),"batch roster")
     seen=set();receipts=set();joined=[]
-    provider=(e["algebra"],e["logical_class"]) in COLAB_PAIRS
+    recovery=recovery_entry(e["algebra"],e["logical_class"])
     for i,b in enumerate(entries):
+        provider=provider_batch(e["algebra"],e["logical_class"],i)
         sel=folder/f"batch-{i:03d}.selectors.txt"
         require(b["count"]==min(16,347-16*i) and b["provenance"]==("COLAB_PROVIDER_CUSTODY" if provider else "CHAD_LOCAL_OS_ONLY")
                 and sha(sel)==b["selectors_sha256"],"selector/provenance")
@@ -80,6 +109,7 @@ def audit_coverage(f):
         if provider:
             stem=folder/f"batch-{i:03d}"
             r=stem.with_suffix(".verified.json");rd=read(r)
+            if recovery is not None:require(sha(r)==recovery["retained_receipts"][str(i)],"retained provider receipt identity")
             binding_path=stem.with_suffix(".binding.json");runtime_path=stem.with_suffix(".runtime.json")
             binding=read(binding_path);runtime=read(runtime_path);lease=binding["lease"]
             rows_path=stem.with_suffix(".rows.jsonl")
@@ -129,9 +159,15 @@ def audit_authority(f,runner):
             and sem["selector_count"]==347 and sem["logical_class"]==e["logical_class"] and sem["algebra"]==e["algebra"],"semantic scope")
     require(all(e[x] is False for x in ("quality_exposed","independent_execution_attested","independent_scoring_performed","certification","campaign_admission"))
             and all(sem[x] is False for x in ("quality_exposed","independent_scoring_performed","corrections_fixed","matched_comparison_performed")),"claim boundary")
-    runtime_paths=(list(f.parent.glob("batch-*.runtime.json")) if (e["algebra"],e["logical_class"]) in COLAB_PAIRS
-                   else list(f.parent.glob("batch-*/attempt-*/candidate.json")))
-    if (e["algebra"],e["logical_class"]) in COLAB_PAIRS:require(len(runtime_paths)==22,"provider runtime roster")
+    runtime_paths=[]
+    for i in range(22):
+        if provider_batch(e["algebra"],e["logical_class"],i):
+            runtime_paths.append(f.parent/f"batch-{i:03d}.runtime.json")
+        else:
+            paths=list((f.parent/f"batch-{i:03d}").glob("attempt-*/candidate.json"))
+            require(len(paths)==1,"local runtime roster")
+            runtime_paths.extend(paths)
+    require(len(runtime_paths)==22,"runtime roster")
     for c in runtime_paths:
         r=read(c)
         require(r["returncode"]==0 and r["preflight_available_bytes"]>=s.c.CAP+s.c.RESERVE
@@ -144,7 +180,7 @@ def audit(f,runner,d,w,base):
     require(runner_pin in ALLOWED_PINS,"protected runner identity")
     git(ROOT,"merge-base","--is-ancestor",runner_pin,base)
     out=run([sys.executable,str(runner/"scripts/qtr_c90_continuous.py"),"--evidence",str(d),"--work",str(w),
-             "--solve",str(d/"lease-deploy/mathsolve"),"--verify-class",e["algebra"],str(e["logical_class"])],timeout=120)
+             "--solve",str(d/"lease-deploy/mathsolve"),"--verify-class",e["algebra"],str(e["logical_class"])],timeout=600)
     require(f"CLASS_REPLAY_VERIFIED {e['algebra']} {e['logical_class']} 347 {before}".encode() in out,"exact replay absent")
     roles=[("Adversary",audit_coverage(f)),("Referee",audit_authority(f,runner))]
     require(sha(f)==before,"completion changed during review")
@@ -257,6 +293,7 @@ class Controller:
         local.disk_guard(w)
         self.d=d;self.w=w;self.runner=runner;self.root=w/"continuous"
         self.state=self.root/"admission-controller";self.state.mkdir(mode=0o700,exist_ok=True)
+        self.lifecycle=Fence(self.root,"admission")
         self.status=self.state/"status.json";self.active=self.state/"active.json";self.intent=self.state/"intent.json"
         self.head=git(ROOT,"rev-parse","HEAD");self.last=None;self.index_head=None;self.index=None
     def emit(self,phase,**kw):
@@ -316,7 +353,12 @@ class Controller:
     def publish(self,h,index,items):
         selection=[dict(algebra=a,logical_class=k,sha256=sha(f)) for _,a,k,f in items]
         intent=dict(base=h,selection=selection)
-        if self.intent.exists():require(read(self.intent)==intent,"outstanding intent drift")
+        if self.intent.exists():
+            previous=read(self.intent)
+            if previous!=intent:
+                require(previous["selection"]==selection,"outstanding intent drift")
+                self.verify_unpublished(previous,h,index)
+                atomic(self.intent,intent)
         else:atomic(self.intent,intent)
         reviews=[];ids=[]
         for _,a,k,f in items:
@@ -363,6 +405,9 @@ class Controller:
         self.emit("PR_CREATED",pr=number,classes=len(added),progress_token="pr:"+str(number)+":"+head)
         self.reconcile(h,index)
     def cycle(self):
+        state=self.lifecycle.status()
+        if state["active"] is not None:
+            raise LifecycleBlocked("admission acceptance token requires authoritative reconciliation")
         h=self.live()
         if h!=self.index_head:
             self.index=load_index(ROOT,h);self.index_head=h
@@ -381,25 +426,96 @@ class Controller:
                     require(rec["completion_candidate_sha256"]==x["sha256"],"fulfilled intent evidence differs")
                 self.emit("ADMITTED_RECOVERED",admitted=4+len(index["entries"]),progress_token="readback:"+h)
                 self.intent.unlink()
+        if self.lifecycle.status()["closed"]:
+            # Existing active PR reconciliation above is allowed. Do not
+            # republish an intent without a recorded PR or verified merge.
+            if self.intent.exists() or self.active.exists() or open_admissions():
+                raise LifecycleBlocked("unreconciled admission intent or PR")
+            raise DrainRequested("no outstanding admission intent or PR")
         if not items:
             self.emit("IDLE_NO_PENDING",admitted=4+len(index["entries"]),pending=0);return
         prs=open_admissions()
         if prs and not (len(prs)==1 and prs[0]["headRefName"].startswith("qtr-c90-auto-admit-")):
             self.emit("EXISTING_ADMISSION_PR",prs=[r["number"] for r in prs],pending=len(items));return
         if self.intent.exists():
-            intent=read(self.intent);require(intent["base"]==h,"outstanding intent base changed")
+            intent=read(self.intent)
+            if intent["base"]!=h:self.verify_unpublished(intent,h,index)
             by={(a,k):item for item in items for _,a,k,f in [item]}
             selected=[]
             for row in intent["selection"]:
                 item=by.get((row["algebra"],row["logical_class"]))
                 require(item is not None and sha(item[3])==row["sha256"],"outstanding intent evidence changed")
                 selected.append(item)
+        else:selected=items[:MAX_ADMISSION_BATCH]
+        scope=dict(base=h,selection=[dict(algebra=a,logical_class=k,sha256=sha(f)) for _,a,k,f in selected])
+        # The acceptance fence covers creation of the durable intent and
+        # external publication. An ambiguous exception retains the token.
+        with self.lifecycle.accepted(json.dumps(scope,sort_keys=True)):
             self.publish(h,index,selected)
-        else:self.publish(h,index,items[:MAX_ADMISSION_BATCH])
-    def loop(self,once=False):
+    def verify_scope(self,scope,h,index):
+        require(set(scope)=={"base","selection"} and re.fullmatch(r"[0-9a-f]{40}",scope["base"]),"lifecycle intent identity")
+        git(ROOT,"merge-base","--is-ancestor",scope["base"],h)
+        require(0<len(scope["selection"])<=MAX_ADMISSION_BATCH,"lifecycle selection size")
+        known={(r["algebra"],r["logical_class"]):r for r in index["entries"]}
+        seen=set();committed=0
+        for item in scope["selection"]:
+            a,k=item["algebra"],item["logical_class"]
+            require(set(item)=={"algebra","logical_class","sha256"} and a in (ALG,"soft_tropical_base_2","min_plus_hamming") and type(k) is int and 0<=k<256 and (a,k) not in seen,"lifecycle selection identity")
+            seen.add((a,k))
+            f=self.root/a/f"class-{k:03d}"/"completion.json"
+            require(f.is_file() and not f.is_symlink() and sha(f)==item["sha256"],"local completion evidence changed")
+            if (a,k) in known:
+                row=known[(a,k)]
+                rec=json.loads(run(["git","-C",str(ROOT),"show",h+":"+DIR+"/"+row["file"]]))
+                require(rec["completion_candidate_sha256"]==item["sha256"],"lifecycle admission evidence differs")
+                committed+=1
+        require(committed in (0,len(seen)),"partially admitted lifecycle scope")
+        return committed==len(seen)
+    def verify_unpublished(self,scope,h,index):
+        # A timeout BEFORE any external publication is recoverable. Never
+        # reinterpret an existing branch/PR, partial admission or changed hash
+        # as no effect. All queries must succeed with a complete exact census.
+        require(not self.verify_scope(scope,h,index),"scope already admitted")
+        require(not self.active.exists() and not open_admissions(),"admission effect census unresolved")
+        branch="qtr-c90-auto-admit-"+digest((scope["base"]+":"+":".join(x["sha256"] for x in scope["selection"])).encode())[:20]
+        require(not git(ROOT,"ls-remote","origin","refs/heads/"+branch),"unresolved admission branch")
+        prs=json.loads(gh("pr","list","--state","all","--head",branch,"--limit","100","--json","number,state,headRefName"))
+        require(prs==[],"unresolved admission PR history")
+        require(self.live()==h,"protected main moved during unpublished-scope census")
+    def verify_lifecycle_recovery(self,state):
+        # Called under singleton, fenced. No external write is performed here.
+        h=self.live();index=load_index(ROOT,h)
+        scopes=[];unpublished=[]
+        for record in (state["last"],state["active"]):
+            if record is None:continue
+            scope=json.loads(record["scope"])
+            if not self.verify_scope(scope,h,index):
+                self.verify_unpublished(scope,h,index)
+                unpublished.append(scope)
+            scopes.append(scope)
+        if self.intent.exists():
+            intent=read(self.intent)
+            require(intent in scopes,"unrecorded admission intent")
+        if self.active.exists():
+            active=read(self.active)
+            pr=json.loads(gh("pr","view",str(active["number"]),"--json","state,headRefOid"))
+            require(pr["state"]=="MERGED" and pr["headRefOid"]==active["head"],"unresolved admission PR")
+            require(not self.reconcile(h,index),"merged admission readback incomplete")
+        if self.intent.exists() and read(self.intent) not in unpublished:
+            self.intent.unlink()
+            d=os.open(self.state,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(d)
+            finally:os.close(d)
+        require(not self.active.exists() and not open_admissions(),"admission effect census unresolved")
+        require(self.live()==h,"protected main moved during lifecycle recovery")
+        self.index=index;self.index_head=h
+        return True
+    def loop(self,once=False,resume_generation=None):
         lock=os.open(self.state/"controller.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            if resume_generation is not None:
+                self.lifecycle.reopen(resume_generation,self.verify_lifecycle_recovery)
             while True:
                 try:self.cycle()
                 except (sp.SubprocessError,OSError) as exc:
@@ -420,15 +536,24 @@ def main():
     a=argparse.ArgumentParser()
     for name in ("evidence","work","runner"):a.add_argument("--"+name,type=p.Path,required=True)
     a.add_argument("--once",action="store_true")
+    a.add_argument("--resume-generation",type=int)
     a.add_argument("--audit-only",nargs=2,metavar=("ALGEBRA","CLASS"))
     x=a.parse_args()
     os.umask(0o077)
     require_deployment_runner(x.runner)
     if x.audit_only:
+        require(x.resume_generation is None,"audit-only cannot resume execution")
         alg,k=x.audit_only;k=int(k)
         require(alg in ("sum_product_bsc_p_0_1","soft_tropical_base_2","min_plus_hamming") and 0<=k<256,"audit scope")
         h=git(ROOT,"ls-remote","origin","refs/heads/main").split()[0]
         e,passes=audit(x.work/"continuous"/alg/f"class-{k:03d}"/"completion.json",x.runner,x.evidence,x.work,h)
         print(json.dumps(dict(class_id=f"{alg}/class-{k:03d}",selectors=e["selectors"],passes=passes),sort_keys=True))
-    else:Controller(x.evidence,x.work,x.runner).loop(x.once)
+    else:
+        controller=Controller(x.evidence,x.work,x.runner)
+        try:controller.loop(x.once,x.resume_generation)
+        except DrainRequested:
+            controller.emit("DRAINED",reason="no outstanding intent or PR; verify custody and locks")
+        except LifecycleBlocked:
+            controller.emit("DRAIN_BLOCKED",reason="unresolved acceptance or external effect")
+            raise
 if __name__=="__main__":main()

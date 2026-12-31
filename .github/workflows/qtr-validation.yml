@@ -77,6 +77,9 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_qtr_c90*.py' -v
           python -m unittest discover -s tests -p 'test_gcl_component_routing.py' -v
+      - name: Test cooperative client on full validation
+        if: steps.route.outputs.route == 'full'
+        run: python -m unittest discover -s docs/cooperative -p 'test_*.py' -v
       - name: Require explicit successful validation route
         env:
           ROUTE: ${{ steps.route.outputs.route }}
