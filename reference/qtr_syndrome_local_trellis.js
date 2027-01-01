@@ -1,0 +1,28 @@
+// QTR WP01 fixed-syndrome affine trellis mathematical control
+function main(){
+ const parity=x=>{let a=0;while(x){a^=1;x&=x-1}return a}, assert=(x)=>{if(!x)throw Error("check failed")};
+ function code(){let rows=[];for(let a=0;a<3;a++)for(let b=0;b<3;b++){let A=[3*((a+1)%3)+b,3*a+b,3*a+(b+2)%3],B=[3*a+(b+1)%3,3*a+b,3*((a+2)%3)+b];rows.push(A.reduce((v,j)=>v|(1<<j),0)|B.reduce((v,j)=>v|(1<<(9+j)),0))}let lr=[[0,2,3,4,8,9],[0,2,4,5,6,7],[1,2,7,10],[0,1,6,9]].map(r=>r.reduce((v,j)=>v|(1<<j),0));let col=(r,j)=>r.reduce((v,x,i)=>v|(parity(x&(1<<j))<<i),0);return [Array.from({length:18},(_,j)=>col(rows,j)),Array.from({length:18},(_,j)=>col(lr,j))]}
+ function basis(cols){let p=new Map();for(let x of cols){while(x){let j=31-Math.clz32(x);if(p.has(j))x^=p.get(j);else{p.set(j,x);break}}}return p}
+ function member(x,p){while(x){let j=31-Math.clz32(x);if(!p.has(j))return false;x^=p.get(j)}return true}
+ function witness(H,s){let p=new Map();H.forEach((h,i)=>{let z=1<<i;while(h){let j=31-Math.clz32(h);if(p.has(j)){let [x,y]=p.get(j);h^=x;z^=y}else{p.set(j,[h,z]);break}}});let z=0;while(s){let j=31-Math.clz32(s);if(!p.has(j))return null;let [x,y]=p.get(j);s^=x;z^=y}return z}
+ function compile(H,order){let h=order.map(i=>H[i]),n=h.length,R=basis(h).size,suffix=Array.from({length:n+1},(_,i)=>basis(h.slice(i))),layers=[[0]],edges=[],checks=0;let widths=[0];for(let i=0;i<n;i++){let dst=new Map(),e=[];for(let [a,t] of layers[i].entries())for(let b=0;b<2;b++){let u=t^(b?h[i]:0);checks++;if(!member(u,suffix[i+1]))continue;if(!dst.has(u))dst.set(u,dst.size);e.push([a,dst.get(u),b])}edges.push(e);layers.push([...dst.keys()]);let w=basis(h.slice(0,i+1)).size+suffix[i+1].size-R;widths.push(w);assert(dst.size===2**w)}return {layers,edges,checks,widths,edgeCount:edges.reduce((v,e)=>v+e.length,0),peak:Math.max(...layers.map(a=>a.length)),states:layers.reduce((v,a)=>v+a.length,0)}}
+ function scalar(T,order,L,q,z,w){let f=[1n];for(let i=0;i<order.length;i++){let g=Array(T.layers[i+1].length).fill(0n),j=order[i];for(let [a,d,b] of T.edges[i]){let bit=b^((z>>j)&1);g[d]+=f[a]*w[j][bit]*(bit&&parity(q&L[j])?-1n:1n)}f=g}return f[0]}
+ function global(H,L,q,w,full=false){let f=new Map([[0,1n]]),transitions=0,peak=1;for(let j=0;j<H.length;j++){let g=new Map(),h=H[j]|(full?L[j]<<9:0),sg=full||!parity(q&L[j])?1n:-1n;for(let [s,v] of f){g.set(s,(g.get(s)||0n)+w[j][0]*v);g.set(s^h,(g.get(s^h)||0n)+sg*w[j][1]*v);transitions+=2}f=g;peak=Math.max(peak,f.size)}return {f,transitions,peak}}
+ function greedy(H){let rem=H.map((_,i)=>i),out=[],R=basis(H).size;while(rem.length){let scores=rem.map(j=>[j,basis([...out,j].map(i=>H[i])).size+basis(rem.filter(i=>i!==j).map(i=>H[i])).size-R]);scores.sort((a,b)=>a[1]-b[1]||a[0]-b[0]);out.push(scores[0][0]);rem=rem.filter(i=>i!==out.at(-1))}return out}
+ const [H,L]=code(),n=H.length,w=H.map(()=>[9n,1n]),natural=H.map((_,i)=>i),orders={natural,interleaved:Array.from({length:9},(_,i)=>[i,i+9]).flat(),greedy:greedy(H)};
+ let summaries={},templates={};for(let [name,o] of Object.entries(orders)){let t=compile(H,o);templates[name]=t;summaries[name]={order:o,widths:t.widths,states:t.states,peak:t.peak,edges:t.edgeCount,compileFeasibilityChecks:t.checks}}
+ let Z=global(H,L,0,w),all=[...Z.f.keys()],queries=[0,1,2,4,8,3,5,9,6,10,12],oracle=queries.map(q=>global(H,L,q,w)),count=0;
+ for(let [name,o] of Object.entries(orders))for(let s of all){let z=witness(H,s);assert(z!==null);for(let [i,q] of queries.entries()){assert(scalar(templates[name],o,L,q,z,w)===oracle[i].f.get(s));count++}}
+ let selected=Object.keys(orders).sort((a,b)=>templates[a].edgeCount-templates[b].edgeCount)[0],o=orders[selected],T=templates[selected];
+ // Reuse parity characters which induce identical signs on a region modulo local checks.
+ // Test exact block local gauge relation: delta logical masks are local rowspace.
+ let localGaugePairs=0,localGaugeChecks=0;
+ function masks(ix,q){let v=0;for(let [j,i] of ix.entries())v|=parity(q&L[i])<<j;return v}
+ for(let split=1;split<n;split++){let ix=o.slice(0,split),rows=Array.from({length:9},(_,a)=>ix.reduce((v,i,j)=>v|(((H[i]>>a)&1)<<j),0)),p=basis(rows);
+ for(let a=0;a<16;a++)for(let b=a+1;b<16;b++){let d=masks(ix,a^b);if(member(d,p)){localGaugePairs++;let values=new Map();for(let x=0;x<2**ix.length;x++){let h=0,v=1n;for(let j=0;j<ix.length;j++){let bit=(x>>j)&1;if(bit)h^=H[ix[j]];v*=w[ix[j]][bit]}let sa=parity(x&masks(ix,a))?-v:v,sb=parity(x&masks(ix,b))?-v:v,phase=parity(x&d);if(values.has(h))assert(values.get(h)===phase);else values.set(h,phase);assert(sb===(phase?-sa:sa))}localGaugeChecks+=values.size}}}
+ // Additional nonuniform and zero weights, unreachable syndrome, repeated columns, random order.
+ let seed=375007;const rand=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n};let randomChecks=0;
+ for(let t=0;t<120;t++){let n=2+rand(7),h=Array.from({length:n},()=>rand(16)),l=Array.from({length:n},()=>rand(8)),weights=h.map(()=>[BigInt(rand(5)),BigInt(rand(5))]),ord=h.map((_,i)=>i).reverse(),tpl=compile(h,ord);for(let q=0;q<8;q++){let g=global(h,l,q,weights).f;for(let s=0;s<16;s++){let z=witness(h,s),v=z===null?0n:scalar(tpl,ord,l,q,z,weights);assert(v===(g.get(s)||0n));randomChecks++}}}
+ return {source:"protected C18; integer BSC 9:1",rank:basis(H).size,summaries,selected,globalPerQuery:{transitions:Z.transitions,peak:Z.peak},fullJoint:{transitions:global(H,L,0,w,true).transitions,peak:global(H,L,0,w,true).peak},exactC18Comparisons:count,randomChecks,localGaugePairs,localGaugeChecks,workload:{certifiedColdRequests:5*37+27,allColdRequests:5*128+363,certifiedColdUpdates:(5*37+27)*T.edgeCount,allColdUpdates:(5*128+363)*T.edgeCount,globalCachedUpdates:11*Z.transitions}};
+}
+console.log(JSON.stringify(main(),null,2));
