@@ -1,0 +1,23 @@
+{
+  "contract_id": "GCL-CIR-001",
+  "version": "1.0.0",
+  "component_id": "qtr_c90_scientific_closeout",
+  "owner": "QTR C90 frozen-correction scoring and matched finite comparison",
+  "paths": {
+    "exact": [
+      "scripts/qtr_c90_scientific_closeout_001.py",
+      "docs/QTR_C90_SCIENTIFIC_CLOSEOUT_ROUTE.md"
+    ],
+    "prefixes": [],
+    "test_prefixes": [
+      "tests/test_qtr_c90_scientific_closeout_"
+    ]
+  },
+  "depends_on": [
+    "qtr_c90_native_batches",
+    "qtr_c90_conventional_replay_intake"
+  ],
+  "checks": [
+    "quantum-qtr-validation"
+  ]
+}
