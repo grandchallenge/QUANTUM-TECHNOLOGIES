@@ -4577,6 +4577,12 @@
       "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS254-ADMISSION.json",
       "logical_class": 254,
       "sha256": "7079c07d778fe954d65cbbb6a4ae0f3bdd7c86fd90065ef3cf3a541b37cc32bb"
+    },
+    {
+      "algebra": "min_plus_hamming",
+      "file": "QTR-C90-CONTINUOUS-min_plus_hamming-CLASS255-ADMISSION.json",
+      "logical_class": 255,
+      "sha256": "61a2ec11559edf9a0b30528c29e2f7d6022e57f7ca20252082775e1bbd6b56f3"
     }
   ],
   "record_type": "QTR_C90_CONTINUOUS_ENGINEERING_ADMISSIONS/1"
